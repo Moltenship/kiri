@@ -67,7 +67,9 @@ actions!(
         CopyAverageColor,
         ToggleUnit,
         ToggleBackdrop,
-        Rasterize
+        Rasterize,
+        RotateClockwise,
+        RotateCounterclockwise
     ]
 );
 
@@ -143,6 +145,11 @@ fn quit(cx: &mut App) {
 }
 
 pub fn bind_keys(cx: &mut App) {
+    cx.on_app_quit(|_| {
+        let _ = std::fs::remove_dir_all(closed_dir());
+        async {}
+    })
+    .detach();
     cx.on_action(|_: &OpenSettings, cx| crate::settings_window::open(cx));
     cx.on_action(|_: &Quit, cx| cx.defer(quit));
     cx.on_action(|_: &OpenFile, cx| crate::open_file(cx));
@@ -208,6 +215,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("c", CopyAverageColor, sel),
         KeyBinding::new("p", ToggleUnit, idle),
         KeyBinding::new("k", ToggleBackdrop, tools),
+        KeyBinding::new(crate::keys("shift-cmd-r"), Rasterize, idle),
     ];
     if !cfg!(target_os = "linux") {
         keys.push(KeyBinding::new(crate::keys("shift-cmd-p"), Print, base));
@@ -228,6 +236,8 @@ const CAPTION_W: f32 = if !cfg!(target_os = "macos") { 168. } else { 0. };
 const FIT_MARGIN: f32 = 28.;
 /// Canvas padding once objects grow it, in points.
 const GROW_PAD: f32 = 20.;
+/// How far objects can grow the canvas past each edge, in points, however small the image.
+const GROW_MIN: f32 = 1000.;
 const HANDLE: f32 = 5.;
 /// How far from a selection edge it can still be grabbed, in points.
 const GRAB: f32 = 5.;
@@ -275,6 +285,9 @@ fn app_menus() -> Vec<Menu> {
             MenuItem::action("Recognize Text or QR", RecognizeText),
             MenuItem::action("Reset Crop", ResetCrop),
             MenuItem::action("Rasterize Annotations", Rasterize),
+            MenuItem::separator(),
+            MenuItem::action("Rotate Clockwise", RotateClockwise),
+            MenuItem::action("Rotate Counterclockwise", RotateCounterclockwise),
         ]),
         Menu::new("Draw").items(TOOLS.into_iter().map(|tool| MenuItem::action(tool.name(), SetTool(tool))).chain([MenuItem::action("Backdrop", ToggleBackdrop), MenuItem::action("Add Capture", AddCapture)])),
         Menu::new("Zoom").items([
@@ -297,10 +310,13 @@ pub fn open(image: TiledImage, scale: f32, display: Option<u32>, file: Option<Pa
     open_with(image, scale, display, cx, move |editor, _, _| editor.file = file);
 }
 
-/// What the last closed editor held, for Reopen. The image waits as a PNG so the
-/// resident app doesn't keep a screenshot's worth of pixels.
+/// How many closed editors Reopen goes back through.
+const REOPEN: usize = 10;
+
+/// What a closed editor held, for Reopen. The image waits as a PNG on disk so the
+/// resident app doesn't keep screenshots' worth of pixels.
 struct Closed {
-    png: Vec<u8>,
+    png: PathBuf,
     objects: Rc<Vec<Object>>,
     crop: Option<R>,
     file: Option<PathBuf>,
@@ -308,17 +324,25 @@ struct Closed {
     backdrop: Option<crate::backdrop::Backdrop>,
 }
 
+/// Closed editors, the latest last. Reopening takes one out, so reopening again goes further back.
 #[derive(Default)]
-struct LastClosed(Option<Closed>);
+struct RecentlyClosed(Vec<Closed>);
 
-impl Global for LastClosed {}
+impl Global for RecentlyClosed {}
+
+/// Apart for each running Kiri, so one quitting doesn't take another's images.
+fn closed_dir() -> PathBuf {
+    std::env::temp_dir().join("Kiri").join(format!("closed-{}", std::process::id()))
+}
 
 pub fn reopen_last(cx: &mut App) {
-    let Some(last) = cx.default_global::<LastClosed>().0.take() else {
+    let Some(last) = cx.default_global::<RecentlyClosed>().0.pop() else {
         crate::toast::show("No screenshot to reopen yet", cx);
         return;
     };
-    let Some((image, scale)) = export::decode(&last.png) else { return };
+    let image = std::fs::read(&last.png).ok().and_then(|png| export::decode(&png));
+    let _ = std::fs::remove_file(&last.png);
+    let Some((image, scale)) = image else { return };
     let Closed { objects, crop, file, saved_to, backdrop, .. } = last;
     reopen(Document { image, scale, objects, crop, file, saved_to, backdrop }, cx);
 }
@@ -346,9 +370,11 @@ pub fn reopen(doc: Document, cx: &mut App) {
 }
 
 fn remember_closed(editor: &Editor, cx: &mut App) {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let (image, scale) = (editor.image.clone(), editor.scale);
+    let png = closed_dir().join(format!("{}.png", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let closed = Closed {
-        png: Vec::new(),
+        png: png.clone(),
         objects: editor.objects.clone(),
         crop: editor.crop,
         file: editor.file.clone(),
@@ -356,11 +382,28 @@ fn remember_closed(editor: &Editor, cx: &mut App) {
         backdrop: editor.backdrop.clone(),
     };
     cx.spawn(async move |cx| {
-        let png = cx
+        let written = cx
             .background_executor()
-            .spawn(async move { export::encode_bgra(image.width, image.height, image.read(image.full()), scale) })
+            .spawn(async move {
+                let mut dir = std::fs::DirBuilder::new();
+                dir.recursive(true);
+                // The temp dir is shared between users on Linux.
+                #[cfg(unix)]
+                std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+                dir.create(closed_dir())?;
+                std::fs::write(png, export::encode_bgra(image.width, image.height, image.read(image.full()), scale))
+            })
             .await;
-        cx.update(|cx| cx.set_global(LastClosed(Some(Closed { png, ..closed }))));
+        if let Err(err) = written {
+            return eprintln!("kiri: couldn't keep the closed screenshot: {err}");
+        }
+        cx.update(|cx| {
+            let recent = &mut cx.default_global::<RecentlyClosed>().0;
+            recent.push(closed);
+            if recent.len() > REOPEN {
+                let _ = std::fs::remove_file(recent.remove(0).png);
+            }
+        });
     })
     .detach();
 }
@@ -736,7 +779,8 @@ impl Editor {
 
     /// The area that gets exported: the framed image, grown to fit objects.
     fn canvas(&self) -> R {
-        let limit = self.image.width.max(self.image.height) as f32;
+        // A small screenshot still gets room for notes beside it.
+        let limit = (self.image.width.max(self.image.height) as f32).max(GROW_MIN * self.scale);
         doc::canvas(
             self.framed(),
             &self.objects,
@@ -1113,8 +1157,9 @@ impl Editor {
         self.finish_text();
         let pixmap = Arc::new(self.export_pixmap(&self.objects, cx));
         if save {
+            let named = self.saved_to.is_some();
             let path = self.saved_to.clone().unwrap_or_else(|| settings::get(cx).save_path());
-            let write = write_later(pixmap.clone(), path, cx);
+            let write = write_later(pixmap.clone(), path, named, cx);
             cx.spawn(async move |_, cx| {
                 let result = write.await;
                 cx.update(|cx| match result {
@@ -1155,11 +1200,10 @@ impl Editor {
 
     fn save(&mut self, cx: &mut Context<Self>) {
         self.finish_text();
-        let path = match &self.saved_to {
-            Some(p) => p.clone(),
-            None => settings::get(cx).save_path(),
-        };
-        self.write_file(path, cx);
+        match self.saved_to.clone() {
+            Some(path) => self.write_file(path, true, cx),
+            None => self.write_file(settings::get(cx).save_path(), false, cx),
+        }
     }
 
     fn save_as(&mut self, cx: &mut Context<Self>) {
@@ -1175,16 +1219,17 @@ impl Editor {
         let rx = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(path))) = rx.await {
-                let _ = this.update(cx, |this, cx| this.write_file(path, cx));
+                let _ = this.update(cx, |this, cx| this.write_file(path, true, cx));
             }
         })
         .detach();
     }
 
     /// Writes in the background. `saved_to` is set at once so a quick second Save reuses the name.
-    fn write_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// `named` is a name the user typed or a file already written: its extension picks the format.
+    fn write_file(&mut self, path: PathBuf, named: bool, cx: &mut Context<Self>) {
         self.saved_to = Some(path.clone());
-        let write = write_later(Arc::new(self.export_pixmap(&self.objects, cx)), path, cx);
+        let write = write_later(Arc::new(self.export_pixmap(&self.objects, cx)), path, named, cx);
         cx.spawn(async move |this, cx| {
             let result = write.await;
             let _ = this.update(cx, |this, cx| match result {
@@ -2084,6 +2129,25 @@ impl Editor {
         }
     }
 
+    /// A quarter turn of the image with everything on it. Objects stay editable.
+    fn rotate(&mut self, clockwise: bool, cx: &mut Context<Self>) {
+        self.finish_text();
+        let (w, h) = (self.image.width, self.image.height);
+        let size = (w as f32, h as f32);
+        let bgra = pixels::turn(&self.image.read(self.image.full()), w, h, clockwise);
+        let ctx = self.ctx();
+        let mut objects = (*self.objects).clone();
+        objects.iter_mut().for_each(|o| o.turn(clockwise, size, &ctx));
+        let crop = self.crop.map(|c| R::from_points(doc::turned((c.x, c.y), clockwise, size), doc::turned((c.x + c.w, c.y + c.h), clockwise, size)));
+        self.edit_doc(|this| {
+            this.image = TiledImage::from_bgra(h, w, &bgra);
+            this.objects = Rc::new(objects);
+            this.crop = crop;
+        });
+        self.selection = None;
+        self.fit(cx);
+    }
+
     /// Replaces the image with the canvas and its annotations, rendered at `w`×`h` pixels.
     fn bake(&mut self, w: u32, h: u32, cx: &mut Context<Self>) {
         let resized = (w, h) != self.canvas_px();
@@ -2349,10 +2413,11 @@ fn straight(premultiplied: &[u8], alpha: f32) -> Vec<u8> {
 
 /// Encodes off the main thread; the save format sets the extension.
 /// Encodes run in parallel, so a save that finishes after a newer one to the same file skips its write.
-fn write_later(pixmap: Arc<(tiny_skia::Pixmap, f32)>, path: PathBuf, cx: &App) -> Task<Result<PathBuf, String>> {
+fn write_later(pixmap: Arc<(tiny_skia::Pixmap, f32)>, path: PathBuf, named: bool, cx: &App) -> Task<Result<PathBuf, String>> {
     static LATEST: std::sync::Mutex<Vec<(PathBuf, u64)>> = std::sync::Mutex::new(Vec::new());
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let format = settings::get(cx).save_format;
+    let typed = path.extension().filter(|_| named).and_then(|e| export::format_for(&e.to_string_lossy()));
+    let format = typed.unwrap_or(settings::get(cx).save_format);
     let generation = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     {
         let mut latest = LATEST.lock().unwrap_or_else(|e| e.into_inner());
@@ -2365,7 +2430,8 @@ fn write_later(pixmap: Arc<(tiny_skia::Pixmap, f32)>, path: PathBuf, cx: &App) -
         let mut latest = LATEST.lock().unwrap_or_else(|e| e.into_inner());
         let stale = latest.iter().any(|(p, g)| *p == path && *g != generation);
         latest.retain(|(p, g)| !(*p == path && *g == generation));
-        let path = path.with_extension(ext);
+        // A typed extension stays as typed, `.JPG` too, unless the image couldn't be that format.
+        let path = if typed.is_some() && export::format_for(ext) == typed { path } else { path.with_extension(ext) };
         if stale {
             return Ok(path);
         }
@@ -2631,6 +2697,8 @@ impl Render for Editor {
             // AppKit runs the menu item on macOS.
             .when(!cfg!(target_os = "macos"), |d| d.on_action(|_: &EnterFullScreen, window, _| window.toggle_fullscreen()))
             .on_action(cx.listener(|this, _: &Rasterize, _, cx| this.rasterize(cx)))
+            .on_action(cx.listener(|this, _: &RotateClockwise, _, cx| this.rotate(true, cx)))
+            .on_action(cx.listener(|this, _: &RotateCounterclockwise, _, cx| this.rotate(false, cx)))
             .on_action(cx.listener(|this, _: &CopyColor, _, cx| this.copy_color(false, cx)))
             .on_action(cx.listener(|this, _: &CopyTextColor, _, cx| this.copy_color(true, cx)))
             .on_action(cx.listener(|this, _: &CopyAverageColor, _, cx| this.copy_average_color(cx)))

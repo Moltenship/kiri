@@ -22,11 +22,12 @@ pub enum Capture {
     ScrollingUp,
     Text,
     Reopen,
+    Clipboard,
     Settings,
 }
 
 impl Capture {
-    pub const ALL: [Capture; 12] = [
+    pub const ALL: [Capture; 13] = [
         Capture::Area,
         Capture::Fullscreen,
         Capture::Delayed,
@@ -38,6 +39,7 @@ impl Capture {
         Capture::ScrollingUp,
         Capture::Text,
         Capture::Reopen,
+        Capture::Clipboard,
         Capture::Settings,
     ];
 
@@ -61,7 +63,7 @@ impl Capture {
     /// list windows, so only what the desktop's screenshot portal can stand in for remains.
     pub fn available(self) -> bool {
         crate::direct_screen()
-            || matches!(self, Capture::Area | Capture::Fullscreen | Capture::Window | Capture::Delayed | Capture::DelayedArea | Capture::Text | Capture::Reopen | Capture::Settings)
+            || matches!(self, Capture::Area | Capture::Fullscreen | Capture::Window | Capture::Delayed | Capture::DelayedArea | Capture::Text | Capture::Reopen | Capture::Clipboard | Capture::Settings)
     }
 
     pub fn label(self) -> &'static str {
@@ -77,6 +79,7 @@ impl Capture {
             Capture::ScrollingUp => "Scrolling Capture (Up)",
             Capture::Text => "Recognize Text or QR",
             Capture::Reopen => "Reopen Last Screenshot",
+            Capture::Clipboard => "Load From Clipboard",
             Capture::Settings => "Settings…",
         }
     }
@@ -118,6 +121,8 @@ pub enum SaveFormat {
     /// Lossless.
     WebP,
     Avif,
+    /// Only for a name ending in `.jpg`: Settings doesn't offer it.
+    Jpeg,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -219,6 +224,41 @@ fn oklch(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
 }
 
 pub const FILE_NAME: &str = "Kiri %Y-%m-%d at %H.%M.%S";
+
+/// The strftime fields the file-name builder offers by name. libc and chrono both fill them in.
+pub const NAME_FIELDS: &[(&str, &str)] = &[
+    ("%Y", "Year"),
+    ("%y", "Short year"),
+    ("%m", "Month"),
+    ("%B", "Month name"),
+    ("%b", "Short month"),
+    ("%d", "Day"),
+    ("%A", "Weekday"),
+    ("%a", "Short weekday"),
+    ("%H", "Hour"),
+    ("%I", "Hour 12"),
+    ("%p", "AM/PM"),
+    ("%M", "Minute"),
+    ("%S", "Second"),
+];
+
+/// Where `NAME_FIELDS` sit in a template: byte ranges, each with its field's index.
+/// `%%` is a literal percent, and other fields stay as typed.
+pub fn name_fields(template: &str) -> Vec<(std::ops::Range<usize>, usize)> {
+    let bytes = template.as_bytes();
+    let (mut found, mut i) = (Vec::new(), 0);
+    while i + 1 < bytes.len() {
+        if bytes[i] != b'%' {
+            i += 1;
+            continue;
+        }
+        if let Some(n) = NAME_FIELDS.iter().position(|(code, _)| code.as_bytes()[1] == bytes[i + 1]) {
+            found.push((i..i + 2, n));
+        }
+        i += 2;
+    }
+    found
+}
 
 /// `Kiri 2026-11-04 at 14.05.09.png` in `dir`, the same shape macOS uses for screenshots.
 /// A second capture in the same second gets ` 2`, so neither overwrites the other. Names
@@ -515,7 +555,15 @@ pub fn set_launch_at_login(on: bool) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Capture, file_stem};
+    use super::{Capture, file_stem, name_fields};
+
+    #[test]
+    fn name_fields_are_found_by_their_codes() {
+        assert_eq!(name_fields(super::FILE_NAME).len(), 6);
+        assert_eq!(name_fields("a %Y%m"), [(2..4, 0), (4..6, 2)]);
+        // A literal percent, a field the builder doesn't name, and a dangling percent.
+        assert_eq!(name_fields("100%%Y %Z é%"), []);
+    }
 
     #[test]
     fn file_names_fill_in_the_time_and_stay_valid() {

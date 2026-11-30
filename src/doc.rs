@@ -303,6 +303,57 @@ impl Shape {
     }
 }
 
+/// Where a point on a `w`×`h` image goes when the image makes a quarter turn.
+pub fn turned(p: P, clockwise: bool, (w, h): P) -> P {
+    if clockwise { (h - p.1, p.0) } else { (p.1, w - p.0) }
+}
+
+impl Object {
+    /// A quarter turn with the image under it, `size` before the turn. A label stays upright
+    /// and keeps its center, and a counter's tail turns with what it points at.
+    pub fn turn(&mut self, clockwise: bool, size: P, cx: &Ctx) {
+        let turn = |p: &mut P| *p = turned(*p, clockwise, size);
+        let label = self.text_box(cx);
+        match &mut self.shape {
+            Shape::Arrow { from, to, bend } => {
+                turn(from);
+                turn(to);
+                if let Some(b) = bend {
+                    turn(b);
+                }
+            }
+            Shape::Line { from, to, .. } | Shape::Measure { from, to } => {
+                turn(from);
+                turn(to);
+            }
+            Shape::Rect { a, b } | Shape::Oval { a, b } | Shape::Redact { a, b } | Shape::Spotlight { a, b } => {
+                turn(a);
+                turn(b);
+            }
+            Shape::Image { a, b, src } => {
+                turn(a);
+                turn(b);
+                let bgra = crate::pixels::turn(&src.0.bgra, src.0.w, src.0.h, clockwise);
+                *src = Bitmap(std::sync::Arc::new(BitmapData { w: src.0.h, h: src.0.w, bgra }));
+            }
+            Shape::Pen { points } | Shape::Highlighter { points } => points.iter_mut().for_each(turn),
+            Shape::Text { at, .. } => {
+                let half = label.map_or((0., 0.), |r| (r.w / 2., r.h / 2.));
+                let center = turned((at.0 + half.0, at.1 + half.1), clockwise, size);
+                *at = (center.0 - half.0, center.1 - half.1);
+            }
+            Shape::Counter { at, angle, .. } => {
+                turn(at);
+                *angle += if clockwise { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 };
+            }
+            Shape::Magnifier { src, lens, .. } => {
+                turn(src);
+                turn(lens);
+            }
+        }
+    }
+}
+
 /// Which piece of an object a click landed on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
