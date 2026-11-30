@@ -158,7 +158,6 @@ enum Command {
     Cancel,
     OpenFile,
     Open(PathBuf),
-    Paste,
     CloseAllPins,
     /// A capture asked for by `kiri --capture`, which any local process can run.
     Automation(Capture, Option<single::Then>),
@@ -462,7 +461,6 @@ fn install_resident(tx: mpsc::UnboundedSender<Command>) -> Resident {
         let id = event.id.0.as_str();
         let command = match id {
             "open" => Command::OpenFile,
-            "paste" => Command::Paste,
             "pins" => Command::CloseAllPins,
             "login" => Command::ToggleLaunchAtLogin,
             "quit" => Command::Quit,
@@ -518,7 +516,7 @@ fn tray_menu(s: &settings::Settings, available: Option<&str>, installing: bool) 
     let _ = more.append_items(&[
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("open", "Open File…", true, None),
-        &MenuItem::with_id("paste", "Load From Clipboard", true, None),
+        &item(Capture::Clipboard),
     ]);
     if direct_screen() {
         let _ = more.append(&MenuItem::with_id("pins", "Close All Pins", true, None));
@@ -572,8 +570,22 @@ pub fn add_capture(editor: AnyWindowHandle, cx: &mut App) {
     start_overlay(overlay::Mode::Area, Instant::now(), Some(editor), cx);
 }
 
+/// Opens the image on the clipboard in a new editor.
 pub fn open_clipboard(cx: &mut App) {
-    handle(Command::Paste, cx);
+    let image = cx.read_from_clipboard().and_then(|item| {
+        // gpui reports a copied file (Kiri's own copy carries one) as paths, without its image.
+        item.entries().iter().find_map(|e| match e {
+            ClipboardEntry::Image(img) => export::decode(img.bytes()),
+            ClipboardEntry::ExternalPaths(paths) => {
+                paths.paths().iter().find_map(|p| std::fs::read(p).ok().and_then(|b| export::decode(&b)))
+            }
+            _ => None,
+        })
+    });
+    match image {
+        Some((image, scale)) => editor::open(image, scale, None, None, cx),
+        None => toast::show("No image on the clipboard", cx),
+    }
 }
 
 fn handle(command: Command, cx: &mut App) {
@@ -622,22 +634,6 @@ fn handle(command: Command, cx: &mut App) {
             Some((image, scale)) => editor::open(image, scale, None, Some(path), cx),
             None => toast::show("Couldn't open that image", cx),
         },
-        Command::Paste => {
-            let image = cx.read_from_clipboard().and_then(|item| {
-                // gpui reports a copied file (Kiri's own copy carries one) as paths, without its image.
-                item.entries().iter().find_map(|e| match e {
-                    ClipboardEntry::Image(img) => export::decode(img.bytes()),
-                    ClipboardEntry::ExternalPaths(paths) => {
-                        paths.paths().iter().find_map(|p| std::fs::read(p).ok().and_then(|b| export::decode(&b)))
-                    }
-                    _ => None,
-                })
-            });
-            match image {
-                Some((image, scale)) => editor::open(image, scale, None, None, cx),
-                None => toast::show("No image on the clipboard", cx),
-            }
-        }
         Command::CloseAllPins => pin::close_all(cx),
         Command::ToggleLaunchAtLogin => set_launch_at_login(!settings::launch_at_login(), cx),
         Command::Menu(id) => pin::menu_event(&id, cx),
@@ -654,6 +650,7 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
     match capture {
         Capture::Settings => return settings_window::open(cx),
         Capture::Reopen => return editor::reopen_last(cx),
+        Capture::Clipboard => return open_clipboard(cx),
         _ => {}
     }
     if !capture.available() {
@@ -725,7 +722,7 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
             })
             .detach();
         }
-        Capture::Settings | Capture::Reopen => {}
+        Capture::Settings | Capture::Reopen | Capture::Clipboard => {}
     }
 }
 

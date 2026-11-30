@@ -4,7 +4,8 @@
 //! On macOS it behaves like the system grabber (⇧⌘4), which the alternative uses
 //! as is: Space while dragging moves the selection, Shift locks the axis the cursor
 //! moves least along, Option grows it from its center, and Space before dragging
-//! switches between area and window picking. Arrow keys move the pointer by a point.
+//! switches between area and window picking. Arrow keys move the pointer by a point,
+//! or by a pixel with Option, and holding Z magnifies the screen around the pointer.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -33,6 +34,51 @@ const LEFT: u16 = 123;
 const RIGHT: u16 = 124;
 const DOWN: u16 = 125;
 const UP: u16 = 126;
+const Z: u16 = 6;
+
+/// How much holding Z magnifies, as in the alternative.
+const ZOOM: f32 = 10.;
+/// How far the magnified still is scaled here, with hard pixel edges. GPUI only scales
+/// smoothly, so it does the rest, and the blur stays a fifth of a pixel wide.
+const SHARP: u32 = 5;
+
+/// The still magnified around `anchor` while Z is held. Pointer positions map back through
+/// it, so everything else keeps working in display points.
+struct Zoom {
+    anchor: Point<Pixels>,
+    /// The part of the still in view, in display points.
+    area: Bounds<Pixels>,
+    image: Arc<RenderImage>,
+}
+
+/// Where a display point shows while the view is magnified around `anchor`.
+fn shown(anchor: Point<Pixels>, p: Point<Pixels>) -> Point<Pixels> {
+    point(anchor.x + (p.x - anchor.x) * ZOOM, anchor.y + (p.y - anchor.y) * ZOOM)
+}
+
+/// The display point a pointer at `at` aims at in the magnified view, on the still's pixel grid.
+fn aim(anchor: Point<Pixels>, at: Point<Pixels>, scale: f32) -> Point<Pixels> {
+    let on_grid = |anchor: Pixels, at: Pixels| px(((anchor + (at - anchor) / ZOOM).as_f32() * scale).round() / scale);
+    point(on_grid(anchor.x, at.x), on_grid(anchor.y, at.y))
+}
+
+/// `bgra` scaled up `k` times with hard pixel edges.
+fn magnify(bgra: &[u8], w: u32, k: u32) -> Vec<u8> {
+    let (row_len, k) = (w as usize * 4, k as usize);
+    let mut out = Vec::with_capacity(bgra.len() * k * k);
+    for row in bgra.chunks_exact(row_len) {
+        let start = out.len();
+        for pixel in row.chunks_exact(4) {
+            for _ in 0..k {
+                out.extend_from_slice(pixel);
+            }
+        }
+        for _ in 1..k {
+            out.extend_from_within(start..start + row_len * k);
+        }
+    }
+    out
+}
 
 #[derive(Default)]
 struct Session {
@@ -122,6 +168,11 @@ pub struct Overlay {
     mode: Mode,
     /// The still shown while selecting, when the screen is frozen.
     image: Option<TiledImage>,
+    zoom: Option<Zoom>,
+    /// Zoomed stills that are over, until the next paint frees their textures.
+    stale: Vec<Arc<RenderImage>>,
+    /// Nothing of the overlay's own is drawn while the still for a zoom is taken.
+    blank: bool,
     targets: Rc<Vec<WindowInfo>>,
     picking: bool,
     /// How many windows under the cursor `Tab` has skipped.
@@ -154,6 +205,9 @@ impl Overlay {
             scale,
             mode,
             image,
+            zoom: None,
+            stale: Vec::new(),
+            blank: false,
             targets,
             picking: mode == Mode::Window,
             skip: 0,
@@ -200,6 +254,9 @@ impl Overlay {
             }
             let _ = this.update(cx, |this, cx| {
                 this.held.retain(|&c| c != code);
+                if code == Z {
+                    this.zoom_out();
+                }
                 this.refresh(cx);
             });
         })
@@ -207,7 +264,7 @@ impl Overlay {
         true
     }
 
-    /// Arrow keys move the pointer a point at a time, before or during a drag, and repeat
+    /// Arrow keys move the pointer by `(dx, dy)`, before or during a drag, and repeat
     /// while held. Repeat is timed here because the panel's own key repeat arrives doubled.
     fn nudge(&mut self, code: u16, dx: f32, dy: f32, cx: &mut Context<Self>) {
         if !self.press(code, cx) {
@@ -230,8 +287,73 @@ impl Overlay {
         let Some(c) = self.cursor else { return };
         let (w, h) = self.size;
         let to = point(px((c.x.as_f32() + dx).clamp(0., w - 1.)), px((c.y.as_f32() + dy).clamp(0., h - 1.)));
-        mac::warp_cursor(self.display, self.origin.0 + to.x.as_f32(), self.origin.1 + to.y.as_f32());
+        let at = self.shown(to);
+        mac::warp_cursor(self.display, self.origin.0 + at.x.as_f32(), self.origin.1 + at.y.as_f32());
         self.track(to, cx);
+    }
+
+    /// Where a display point shows in the window.
+    fn shown(&self, p: Point<Pixels>) -> Point<Pixels> {
+        self.zoom.as_ref().map_or(p, |zoom| shown(zoom.anchor, p))
+    }
+
+    /// The display point a pointer position in the window stands for.
+    fn aimed(&self, at: Point<Pixels>) -> Point<Pixels> {
+        self.zoom.as_ref().map_or(at, |zoom| aim(zoom.anchor, at, self.scale))
+    }
+
+    fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        let Some(anchor) = self.cursor else { return };
+        let Some(image) = &self.image else { return self.freeze(cx) };
+        let (s, (w, h)) = (self.scale, self.size);
+        // A tenth of the display stays in view, with the anchor where it was.
+        let (x, y) = (anchor.x.as_f32() * (1. - 1. / ZOOM), anchor.y.as_f32() * (1. - 1. / ZOOM));
+        let (x0, y0) = (((x * s).floor() as u32).min(image.width - 1), ((y * s).floor() as u32).min(image.height - 1));
+        let (x1, y1) = ((((x + w / ZOOM) * s).ceil() as u32).min(image.width), (((y + h / ZOOM) * s).ceil() as u32).min(image.height));
+        let rect = PxRect { x: x0, y: y0, w: x1.saturating_sub(x0).max(1), h: y1.saturating_sub(y0).max(1) };
+        let pixels = magnify(&image.read(rect), rect.w, SHARP);
+        self.zoom = Some(Zoom {
+            anchor,
+            area: Bounds::new(point(px(x0 as f32 / s), px(y0 as f32 / s)), size(px(rect.w as f32 / s), px(rect.h as f32 / s))),
+            image: Arc::new(crate::tiled::frame_image(rect.w * SHARP, rect.h * SHARP, pixels)),
+        });
+        cx.notify();
+    }
+
+    /// The pointer goes to what it aimed at, so the selection doesn't jump.
+    fn zoom_out(&mut self) {
+        let Some(zoom) = self.zoom.take() else { return };
+        self.stale.push(zoom.image);
+        if let Some(c) = self.cursor {
+            mac::warp_cursor(self.display, self.origin.0 + c.x.as_f32(), self.origin.1 + c.y.as_f32());
+        }
+    }
+
+    /// A zoom needs a still. On a live screen it is taken now, and the selection goes on over it.
+    fn freeze(&mut self, cx: &mut Context<Self>) {
+        if self.blank {
+            return;
+        }
+        self.blank = true;
+        cx.notify();
+        let display = self.display;
+        cx.spawn(async move |this, cx| {
+            // Lets the window server show the emptied overlay before the frame is taken.
+            cx.background_executor().timer(Duration::from_millis(60)).await;
+            let shot = mac::capture_display(display).await;
+            let _ = this.update(cx, |this, cx| {
+                this.blank = false;
+                if let Some(shot) = shot {
+                    this.scale = shot.scale;
+                    this.image = Some(TiledImage::from_bgra(shot.width, shot.height, &shot.bgra));
+                    if this.held.contains(&Z) {
+                        this.zoom_in(cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -340,7 +462,10 @@ fn hand_over(shot: mac::Shot, add_to: Option<AnyWindowHandle>, cx: &mut App) {
 }
 
 impl Render for Overlay {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        for image in self.stale.drain(..) {
+            let _ = window.drop_image(image);
+        }
         let tiles: Vec<(PxRect, Arc<RenderImage>)> =
             self.image.iter().flat_map(|image| image.tiles().map(|(r, t)| (r, t.clone()))).collect();
         let scale = self.scale;
@@ -348,6 +473,11 @@ impl Render for Overlay {
         let selection = if picking { self.target().map(|(_, b)| b) } else { self.selection() };
         let cursor = self.cursor;
         let first_paint = self.first_paint.clone();
+        let blank = self.blank;
+        let zoom = self.zoom.as_ref().map(|zoom| (zoom.area, zoom.image.clone()));
+        // Where things are drawn: display points, magnified while zoomed.
+        let anchor = self.zoom.as_ref().map(|zoom| zoom.anchor);
+        let place = move |p: Point<Pixels>| anchor.map_or(p, |anchor| shown(anchor, p));
 
         let label = match (picking, selection, cursor) {
             (true, _, Some(c)) => self.target().map(|(w, _)| {
@@ -367,13 +497,15 @@ impl Render for Overlay {
             (false, Some([a, b]), Some(c)) => Some((c, format!("{a}\n{b}"))),
             _ => None,
         });
+        let label = label.filter(|_| !blank).map(|(c, text)| (place(c), text));
         let hint = match self.mode {
             Mode::Text => Some("Select text or a QR code"),
             Mode::Scroll { .. } if crate::settings::get(cx).scroll_manual => Some("Select the area, then scroll it slowly · Esc stops"),
             Mode::Scroll { .. } => Some("Select the area to scroll · Hands off the mouse until it stops · Esc stops"),
             Mode::Window => Some("Click a window · Tab for the one behind · Space for an area"),
             Mode::Area => None,
-        };
+        }
+        .filter(|_| !blank);
 
         div()
             .track_focus(&self.focus)
@@ -384,33 +516,43 @@ impl Render for Overlay {
             .when(!mac::has_screenshot_cursor(), |d| {
                 d.cursor(if picking { CursorStyle::PointingHand } else { CursorStyle::Crosshair })
             })
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| match e.keystroke.key.as_str() {
-                "tab" if this.picking && this.press(TAB, cx) => {
-                    this.skip += 1;
-                    cx.notify();
-                }
-                "left" => this.nudge(LEFT, -1., 0., cx),
-                "right" => this.nudge(RIGHT, 1., 0., cx),
-                "up" => this.nudge(UP, 0., -1., cx),
-                "down" => this.nudge(DOWN, 0., 1., cx),
-                "space" if this.press(SPACE, cx) => {
-                    if this.drag.is_none() && matches!(this.mode, Mode::Area | Mode::Window) {
-                        this.picking = !this.picking;
-                        this.skip = 0;
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                // A point, or a pixel with Option.
+                let step = if e.keystroke.modifiers.alt { 1. / window.scale_factor() } else { 1. };
+                match e.keystroke.key.as_str() {
+                    "tab" if this.picking && this.press(TAB, cx) => {
+                        this.skip += 1;
+                        cx.notify();
                     }
-                    this.refresh(cx);
+                    "left" => this.nudge(LEFT, -step, 0., cx),
+                    "right" => this.nudge(RIGHT, step, 0., cx),
+                    "up" => this.nudge(UP, 0., -step, cx),
+                    "down" => this.nudge(DOWN, 0., step, cx),
+                    "space" if this.press(SPACE, cx) => {
+                        if this.drag.is_none() && matches!(this.mode, Mode::Area | Mode::Window) {
+                            this.picking = !this.picking;
+                            this.skip = 0;
+                        }
+                        this.refresh(cx);
+                    }
+                    // The key itself rather than its letter, so it works in every keyboard layout.
+                    _ if !this.picking && mac::key_pressed(Z) && this.press(Z, cx) => {
+                        this.cursor.get_or_insert(window.mouse_position());
+                        this.zoom_in(cx)
+                    }
+                    _ => {}
                 }
-                _ => {}
             }))
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.defer(close_all))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| {
                     this.modifiers = e.modifiers;
+                    let at = this.aimed(e.position);
                     if !this.picking {
-                        this.drag = Some(Drag::new(e.position));
+                        this.drag = Some(Drag::new(at));
                     }
-                    this.track(e.position, cx);
+                    this.track(at, cx);
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
@@ -419,12 +561,12 @@ impl Render for Overlay {
                     mac::make_key(window);
                 }
                 this.modifiers = e.modifiers;
-                this.track(e.position, cx);
+                this.track(this.aimed(e.position), cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
-                    this.track(e.position, cx);
+                    this.track(this.aimed(e.position), cx);
                     this.finish(cx);
                 }),
             )
@@ -433,16 +575,34 @@ impl Render for Overlay {
                     |_, _, _| {},
                     move |_, _, window, _| {
                         mac::set_screenshot_cursor(window, picking, numbers);
-                        for (r, tile) in tiles {
-                            let b = Bounds::new(
-                                point(px(r.x as f32 / scale), px(r.y as f32 / scale)),
-                                size(px(r.w as f32 / scale), px(r.h as f32 / scale)),
-                            );
-                            let _ = window.paint_image(b, b, Corners::default(), tile, 0, false);
+                        let zoomed = zoom.is_some();
+                        match zoom {
+                            Some((area, image)) => {
+                                let b = Bounds::from_corners(place(area.origin), place(area.bottom_right()));
+                                let _ = window.paint_image(b, b, Corners::default(), image, 0, false);
+                            }
+                            None => {
+                                for (r, tile) in tiles {
+                                    let b = Bounds::new(
+                                        point(px(r.x as f32 / scale), px(r.y as f32 / scale)),
+                                        size(px(r.w as f32 / scale), px(r.h as f32 / scale)),
+                                    );
+                                    let _ = window.paint_image(b, b, Corners::default(), tile, 0, false);
+                                }
+                            }
                         }
-                        if let Some(sel) = selection {
+                        if let Some(sel) = selection.filter(|_| !blank) {
                             let tint = if picking { hsla(0.58, 0.9, 0.6, 0.3) } else { hsla(0., 0., 0.5, 0.2) };
-                            window.paint_quad(fill(sel, tint));
+                            window.paint_quad(fill(Bounds::from_corners(place(sel.origin), place(sel.bottom_right())), tint));
+                        }
+                        // The pointer sits between pixels while zoomed; the lines show the edge it aims at.
+                        if let Some(c) = cursor.filter(|_| zoomed && !picking).map(place) {
+                            let view = window.viewport_size();
+                            for (shift, shade) in [(-0.5, 0.), (0., 1.)] {
+                                let color = hsla(0., 0., shade, 0.6);
+                                window.paint_quad(fill(Bounds::new(point(c.x + px(shift), px(0.)), size(px(0.5), view.height)), color));
+                                window.paint_quad(fill(Bounds::new(point(px(0.), c.y + px(shift)), size(view.width, px(0.5))), color));
+                            }
                         }
                         if let Some(at) = first_paint.take() {
                             eprintln!("kiri: hotkey → overlay painted in {} ms", at.elapsed().as_millis());
@@ -551,8 +711,24 @@ impl Drag {
 
 #[cfg(test)]
 mod tests {
-    use super::Drag;
+    use super::{Drag, aim, magnify, shown};
     use gpui_kit::{Pixels, Point, point, px};
+
+    #[test]
+    fn a_zoomed_pointer_aims_at_pixel_edges_and_back() {
+        let anchor = p(100., 50.);
+        assert_eq!(aim(anchor, anchor, 2.), anchor);
+        // 23 points right of the anchor is 2.3 magnified, on a half-point pixel grid.
+        assert_eq!(aim(anchor, p(123., 50.), 2.), p(102.5, 50.));
+        assert_eq!(aim(anchor, shown(anchor, p(97.5, 61.)), 2.), p(97.5, 61.));
+    }
+
+    #[test]
+    fn magnify_repeats_each_pixel() {
+        let bgra = [1, 1, 1, 1, 2, 2, 2, 2];
+        let row = [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2];
+        assert_eq!(magnify(&bgra, 2, 2), [row, row].concat());
+    }
 
     fn p(x: f32, y: f32) -> Point<Pixels> {
         point(px(x), px(y))

@@ -7,12 +7,13 @@ The first launch walks through Screen Recording access, the capture shortcuts, a
 ## Capturing
 
 - **Capture Area** (⇧⌘2): drag a rectangle, the same way as with the macOS ⇧⌘4. Hold `Space` while dragging to move it, `Shift` to lock an axis, or `Option` to grow it from the center. `Space` before dragging switches to picking a window. `Esc` cancels.
-- Settings → Capture → Selection → Kiri switches to Kiri's own selection. It takes arrow keys, which move the pointer one point at a time for an exact edge, and it can freeze the screen: with Freeze the screen while selecting on, you select on a still of the moment you pressed the hotkey, so menus and hover states stay put.
+- Settings → Capture → Selection → Kiri switches to Kiri's own selection. Hold `Z` there to magnify the screen around the pointer, and use the arrow keys to move the pointer one point at a time, or one pixel with `Option`, for an exact edge. It can also freeze the screen: with Freeze the screen while selecting on, you select on a still of the moment you pressed the hotkey, so menus and hover states stay put.
 - **Capture Screen** (⇧⌘1) takes the display under the pointer, or every display in one image with Settings → Capture → All displays in one image. **Delayed Screenshot** waits a few seconds first (3 by default, set in Settings → Capture).
 - **Capture Window**: click a window. `Tab` picks the one behind it. Settings → Capture chooses what goes behind the window: wallpaper, transparency, a color, or nothing but the window.
 - **Scrolling Capture**: select the area, then keep your hands off the mouse while Kiri scrolls and stitches. `Esc` stops and keeps what was captured. It needs Accessibility access. If an app ignores it, turn on Settings → Capture → Scroll by hand and scroll yourself.
 - **Recognize Text or QR** (⌃⌥⌘O): select an area and its text or QR code is copied.
-- **Repeat Area Capture** takes the last area again. It remembers only areas selected with Kiri's selection. **Reopen Last Screenshot** brings back the last editor you closed, with its annotations still editable.
+- **Repeat Area Capture** takes the last area again. It remembers only areas selected with Kiri's selection. **Reopen Last Screenshot** brings back the last editor you closed, with its annotations still editable. Use it again to go further back, through the last ten.
+- **Load From Clipboard** opens an image you copied somewhere else in the editor.
 
 To capture with ⇧⌘3 and ⇧⌘4 instead, pick Instead of macOS on first launch, or Use ⇧⌘3 and ⇧⌘4 in Settings → Hotkeys. Kiri turns those two shortcuts off in macOS; ⇧⌘5 still opens the macOS screenshot toolbar. To get them back, turn them on in System Settings → Keyboard → Keyboard Shortcuts → Screenshots.
 
@@ -24,7 +25,7 @@ A Hyper key works in shortcuts: if Raycast, Karabiner, or a similar app makes Ca
 
 A capture opens the editor or a small thumbnail (Settings → General). It can also be copied or saved at once. Drag the thumbnail into another app to drop the file there.
 
-In the editor, `Esc` copies and closes, `⌘C` does the same, and `⇧⌘C` copies and keeps the editor open. `⌘S` saves to the save folder, the Desktop until you choose one in Settings → General. File name there sets how files are named: `%Y`, `%m`, `%d`, `%H`, `%M`, and `%S` fill in the date and time. Save format sets the file type: Auto writes a PNG, or a JPEG when that is smaller; WebP keeps every pixel in about half the size; AVIF is the smallest, with a slight loss. Kiri opens PNG, JPEG, and WebP files, but not AVIF.
+In the editor, `Esc` copies and closes, `⌘C` does the same, and `⇧⌘C` copies and keeps the editor open. `⌘S` saves to the save folder, the Desktop until you choose one in Settings → General. File name there sets how files are named: type the text you want and click a field, such as Year or Weekday, to put it where the caret is. Reset brings the default name back. Save format sets the file type: Auto writes a PNG, or a JPEG when that is smaller; WebP keeps every pixel in about half the size; AVIF is the smallest, with a slight loss. To save one image in another format, give it a name ending in `.png`, `.jpg`, `.webp`, or `.avif` in Save Image As. Kiri opens PNG, JPEG, and WebP files, but not AVIF.
 
 ## Editing
 
@@ -34,6 +35,7 @@ The editor opens with the select tool; to start with the tool you used last, tur
 - Annotations past the image edge grow the canvas. The new area takes the image's background color, or stays transparent around a window capture.
 - Zoom with the scroll wheel, a pinch, `⌘+` and `⌘-`. `⌘1` fits the image, `⌘0` shows it at 100%.
 - With the select tool, drag to select an area: `Enter` crops to it, `A` trims it to its content, and `Q` or `W` zooms in on its corners for a pixel-exact edge.
+- Edit → Rotate Clockwise or Rotate Counterclockwise turns the image together with its annotations, which stay editable.
 - `K` adds a backdrop. Under Image, Wallpaper puts the screenshot on your current desktop picture. `P` switches the units between points and pixels.
 
 ## Measuring and colors
@@ -47,7 +49,7 @@ The editor opens with the select tool; to start with the tool you used last, tur
 
 ## Automation
 
-`kiri --capture <action>` runs a capture from a script, Shortcuts, or a launcher. The actions are `area`, `fullscreen`, `delayed`, `delayed-area`, `repeat-area`, `window`, `active-window`, `scrolling`, `scrolling-up`, `text`, `reopen`, and `settings`.
+`kiri --capture <action>` runs a capture from a script, Shortcuts, or a launcher. The actions are `area`, `fullscreen`, `delayed`, `delayed-area`, `repeat-area`, `window`, `active-window`, `scrolling`, `scrolling-up`, `text`, `reopen`, `clipboard`, and `settings`.
 
 Add `--then` to choose what happens after that one capture, instead of the after-capture settings: any of `edit`, `thumbnail`, `copy`, and `save`, separated by commas, as in `kiri --capture area --then copy,save`.
 

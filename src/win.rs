@@ -217,6 +217,7 @@ pub fn warp_cursor(display: u32, x: f32, y: f32) {
 /// Whether a key is held right now. `code` is the macOS key code the shared code uses.
 pub fn key_pressed(code: u16) -> bool {
     let vk = match code {
+        6 => b'Z',
         18 => b'1',
         19 => b'2',
         48 => 0x09,

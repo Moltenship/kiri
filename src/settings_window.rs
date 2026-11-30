@@ -5,7 +5,7 @@ use std::rc::Rc;
 use global_hotkey::hotkey::HotKey;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InlineToken, InlineTokenContext, Input, InputContent, InputEvent, InputState, InputToken};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
@@ -131,7 +131,11 @@ impl SettingsWindow {
         refresh_system_shortcuts(cx);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings…"));
         let template = settings::get(cx).file_name.clone();
-        let file_name = cx.new(|cx| InputState::new(window, cx).default_value(template).placeholder(settings::FILE_NAME));
+        let file_name = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder(settings::FILE_NAME);
+            input.set_value(name_content(&template), window, cx);
+            input
+        });
         let color = settings::get(cx).window_background_color;
         let solid = cx.new(|cx| ColorPickerState::new(window, cx).default_value(rgb(color)));
         let height = settings::get(cx).scroll_max_height;
@@ -147,7 +151,7 @@ impl SettingsWindow {
             cx.observe_global_in::<settings::Current>(window, |this, window, cx| {
                 let s = settings::get(cx).clone();
                 if this.file_name.read(cx).value() != s.file_name.as_str() {
-                    this.file_name.update(cx, |input, cx| input.set_value(s.file_name, window, cx));
+                    this.file_name.update(cx, |input, cx| input.set_value(name_content(&s.file_name), window, cx));
                 }
                 if this.solid.read(cx).value().map(rgb_u32) != Some(s.window_background_color) {
                     this.solid.update(cx, |picker, cx| picker.set_value(rgb(s.window_background_color), window, cx));
@@ -167,11 +171,19 @@ impl SettingsWindow {
                 }
             }),
             cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
-            cx.subscribe(&file_name, |_, input, e: &InputEvent, cx| {
-                if let InputEvent::Change = e {
+            cx.subscribe_in(&file_name, window, |_, input, e: &InputEvent, window, cx| match e {
+                InputEvent::Change => {
                     let value = input.read(cx).value().to_string();
                     settings::update(cx, |s| s.file_name = value);
                 }
+                // Fields typed by hand turn into tokens once editing ends: mid-edit it would fight undo.
+                InputEvent::Blur => {
+                    let value = input.read(cx).value();
+                    if input.read(cx).tokens().len() != settings::name_fields(&value).len() {
+                        input.update(cx, |input, cx| input.set_value(name_content(&value), window, cx));
+                    }
+                }
+                _ => {}
             }),
             cx.subscribe(&solid, |_, _, e: &ColorPickerEvent, cx| {
                 if let ColorPickerEvent::Change(Some(c)) = e {
@@ -201,6 +213,60 @@ impl SettingsWindow {
         ];
         Self { focus: cx.focus_handle(), page: 0, search, solid, file_name, max_height, speed, _subscriptions: subscriptions }
     }
+}
+
+fn name_token(field: usize) -> InlineToken {
+    let (code, name) = settings::NAME_FIELDS[field];
+    InlineToken::new(code, code).with_label(name)
+}
+
+/// A file-name template with its named fields as tokens. The text stays the strftime template.
+fn name_content(template: &str) -> InputContent {
+    settings::name_fields(template).into_iter().fold(InputContent::new(template.to_string()), |content, (range, field)| {
+        content.clone().with_token(range, name_token(field)).unwrap_or(content)
+    })
+}
+
+fn name_chip(token: &InlineTokenContext, cx: &App) -> InputToken {
+    let theme = cx.theme();
+    let chip = InputToken::new(token).rounded(px(5.)).text_color(theme.primary);
+    match token.is_selected() {
+        true => chip,
+        false => chip.bg(theme.primary.opacity(0.14)).border_color(theme.primary.opacity(0.28)),
+    }
+}
+
+/// The template as text and tokens, over the fields that can go into it. A click adds one at the caret.
+fn name_builder(input: &Entity<InputState>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let fields = settings::NAME_FIELDS.iter().enumerate().map(|(n, (code, name))| {
+        let input = input.clone();
+        h_flex()
+            .id(("name-field", n))
+            .h(px(24.))
+            .px_2()
+            .gap_1p5()
+            .rounded(px(6.))
+            .bg(theme.secondary)
+            .hover(|s| s.bg(theme.secondary_hover))
+            .active(|s| s.bg(theme.secondary_active))
+            .text_xs()
+            .cursor_pointer()
+            .child(*name)
+            .child(div().text_color(theme.muted_foreground).child(crate::mac::strftime(code)))
+            .on_click(move |_, window, cx| {
+                input.update(cx, |input, cx| {
+                    let _ = input.replace_with_token(name_token(n), window, cx);
+                    input.focus(window, cx);
+                })
+            })
+    });
+    v_flex()
+        .pb_3()
+        .gap_2()
+        .child(Input::new(input).small().w_full().token(|token, _, cx| name_chip(token, cx)))
+        .child(h_flex().flex_wrap().gap_1p5().children(fields))
+        .into_any_element()
 }
 
 /// Short heights would end most captures at the first screen.
@@ -233,6 +299,8 @@ struct Row {
     /// The description is a problem to fix.
     alert: bool,
     control: AnyElement,
+    /// Something too wide for the control's place, across the card under the row.
+    below: Option<AnyElement>,
     disabled: bool,
     hidden: bool,
 }
@@ -242,7 +310,7 @@ fn group(title: impl Into<Option<&'static str>>, rows: impl IntoIterator<Item = 
 }
 
 fn row(title: impl Into<SharedString>, control: impl IntoElement) -> Row {
-    Row { title: title.into(), description: None, alert: false, control: control.into_any_element(), disabled: false, hidden: false }
+    Row { title: title.into(), description: None, alert: false, control: control.into_any_element(), below: None, disabled: false, hidden: false }
 }
 
 impl Row {
@@ -254,6 +322,11 @@ impl Row {
     fn alert(mut self, text: impl Into<SharedString>) -> Self {
         self.description = Some(text.into());
         self.alert = true;
+        self
+    }
+
+    fn below(mut self, element: AnyElement) -> Self {
+        self.below = Some(element);
         self
     }
 
@@ -415,15 +488,15 @@ fn general(file_name: &Entity<InputState>, cx: &App) -> Page {
                 "Saving",
                 [
                     row("Save folder", folder).description(dir),
-                    row("File name", Input::new(file_name).small().w(px(240.))).description(format!(
-                        "Saves as “{}”. %Y, %m, %d, %H, %M, and %S fill in the time.",
-                        crate::settings::file_stem(&now.file_name)
-                    )),
+                    row("File name", button("reset-name", "Reset", |cx| settings::update(cx, |s| s.file_name = settings::FILE_NAME.into())))
+                        .description(format!("Saves as “{}”", crate::settings::file_stem(&now.file_name)))
+                        .below(name_builder(file_name, cx)),
                     row("Save format", choice("format", SAVE_FORMATS, |s| s.save_format, |s, v| s.save_format = v, cx)).description(match now.save_format {
                         SaveFormat::Auto => "Saves a JPEG when it is smaller, which suits photos. Transparent images stay PNG.",
                         SaveFormat::Png => "Every pixel as captured. Opens anywhere.",
                         SaveFormat::WebP => "Every pixel as captured, in about half the size of a PNG.",
                         SaveFormat::Avif => "The smallest file, close to the original. Takes longer to save, and very large images stay PNG.",
+                        SaveFormat::Jpeg => "Always a JPEG. Transparency turns white.",
                     }),
                     row(crate::platform_text("Downscale Retina screenshots", "Downscale high-DPI screenshots"), toggle("downscale", |s| s.downscale_retina, |s, v| s.downscale_retina = v, cx))
                         .description("Copy and save at one pixel per point."),
@@ -444,7 +517,7 @@ fn capture(solid: &Entity<ColorPickerState>, max_height: &Entity<InputState>, sp
                 [
                     row("Selection", choice("selection", SELECTIONS, |s| s.area_selection, |s, v| s.area_selection = v, cx))
                         .description(
-                            "macOS selects the same way as ⇧⌘4. Kiri adds arrow keys that move the pointer one point at a time, remembers the area for Repeat Area Capture, and has the options below.",
+                            "macOS selects the same way as ⇧⌘4. Kiri magnifies the screen while Z is held, moves the pointer with the arrow keys by a point or by a pixel with ⌥, remembers the area for Repeat Area Capture, and has the options below.",
                         )
                         .mac_only(),
                     row("Freeze the screen while selecting", toggle("freeze", |s| s.freeze_screen, |s, v| s.freeze_screen = v, cx))
@@ -1035,13 +1108,11 @@ fn tile(icon: IconName) -> impl IntoElement {
 
 fn card(i: usize, title: Option<SharedString>, group: Group, theme: &gpui_kit::component::Theme) -> impl IntoElement {
     let rows = group.rows.into_iter().enumerate().map(|(j, row)| {
-        h_flex()
+        let line = h_flex()
             .min_h(px(47.))
             .py_2()
             .gap_4()
             .justify_between()
-            .when(j > 0, |s| s.border_t_1().border_color(theme.border))
-            .when(row.disabled, |s| s.opacity(0.4))
             .child(
                 v_flex()
                     .flex_1()
@@ -1057,7 +1128,12 @@ fn card(i: usize, title: Option<SharedString>, group: Group, theme: &gpui_kit::c
                     .flex_none()
                     .child(row.control)
                     .when(row.disabled, |s| s.child(div().absolute().inset_0().occlude())),
-            )
+            );
+        v_flex()
+            .when(j > 0, |s| s.border_t_1().border_color(theme.border))
+            .when(row.disabled, |s| s.opacity(0.4))
+            .child(line)
+            .children(row.below)
     });
     v_flex()
         .when(i > 0, |s| s.mt_4())

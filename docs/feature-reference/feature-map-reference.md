@@ -1,6 +1,6 @@
 # Feature map: reference
 
-How the alternative (Shottr 1.9.3, macOS) behaves, as observed. Each feature has a folder with a `feature.md` and screenshots. Screenshots were taken on synthetic demo images. What Kiri builds from this lives in [the Kiri feature map](../feature-map.md).
+How the alternative (Shottr 1.9.3, macOS) behaves, as observed. What 1.10 added is listed [below](#new-in-110-not-observed) from its release notes. Each feature has a folder with a `feature.md` and screenshots. Screenshots were taken on synthetic demo images. What Kiri builds from this lives in [the Kiri feature map](../feature-map.md).
 
 ## Core flow
 
@@ -59,6 +59,22 @@ These come from the Shottr binary and nib files. The UI wasn't reached, so treat
 - **Screenshot library.** A popover that lists the screenshots Shottr saved ("Pick a folder for your screenshots. Every time you save a screenshot with Shottr, it will appear here."). It searches by the text OCR found in each shot, has 4 layouts and a context menu per item. It is off by default ("Screenshot Library is disabled") and can only be turned on by URL (`settings/library/enable|disable|limit`, then `lib`, `lib/search`). It wasn't enabled here because it would index the screenshots on this machine.
 - **Cursor in screenshots.** auto / include / exclude (`settings/capturecursor/*`).
 - **Custom area grabber** (`settings/areacustomgrabber/`) and a manual scrolling-capture mode (`settings/scrolling/manual/*`).
+
+## New in 1.10, not observed
+
+From the 1.10 release notes, and where marked, from the binary and nib files. None of it was tried here, so treat it as unverified:
+
+- **Advanced Area Capture.** Shottr's own grabber, in place of the system one: it freezes the screen, shows a magnifying lens (`L`), zooms the whole screen 10× while `Z` is held, slows the cursor while `⌘` is held, nudges the cursor with WASD or the arrow keys (the release email says by 1 pt, or 1 px with `Option`), and `Shift` forces a square. "The legacy mode is still available in Settings → General."
+- **Restore previous screenshot.** "Recent captures stay available with editable annotations (menu bar icon menu → Restore Previous Pic / Go to Next Pic)." From the binary: the captures are kept as `history_*` files in the temp folder, there is a `historyCap` setting, and undoing past an image's first step asks "We got to the bottom of the undo queue for this image. Go to the previous one?"
+- **Filename Template** with a template builder (Settings → Save). From the nib: a field of tokens with a Reset button and an example (`SCR-20261109-slca.jpeg`), over a grid of tokens to add: year (4 or 2 digits), month (number, short or full name), day of month, day of year, weekday (short or full), AM/PM, hour (24 h or 12 h), minute, second, quarter, week number, a timecode (`pwyz`), and the app name.
+- **Image rotation.** Edit → Rotate Clockwise / Rotate Counterclockwise. "Annotations rotate along with the image and stay editable."
+- **Global hotkey for loading an image from the clipboard** (Settings → Hotkeys).
+- Annotations can extend the canvas up to 6,000 pt each way.
+- Rasterize (Merge) Image has the shortcut `⇧⌘R`.
+- Save As keeps a typed extension (`.jpg`, `.jpeg`, `.JPG`).
+- `⌘Enter` turns a selected ruler annotation into a double-sided arrow.
+- Fullscreen capture takes the screen under the mouse cursor.
+- The editor window can be dragged by the logo in the toolbar, and `Ctrl`-drag on the canvas no longer starts a file drag.
 
 ## Platform facts
 

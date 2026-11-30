@@ -272,6 +272,20 @@ pub fn autoadjust(image: &TiledImage, rect: PxRect) -> PxRect {
     }
 }
 
+/// Four-byte pixels of a `w`×`h` image after a quarter turn, which makes it `h`×`w`.
+pub fn turn(px: &[u8], w: u32, h: u32, clockwise: bool) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let mut out = Vec::with_capacity(px.len());
+    for y in 0..w {
+        for x in 0..h {
+            let (sx, sy) = if clockwise { (y, h - 1 - x) } else { (w - 1 - y, x) };
+            let i = (sy * w + sx) * 4;
+            out.extend_from_slice(&px[i..i + 4]);
+        }
+    }
+    out
+}
+
 /// Premultiplied RGBA or BGRA at a new size: area-averaged down, bicubic up.
 pub fn resample(px: &[u8], w: u32, h: u32, nw: u32, nh: u32) -> Vec<u8> {
     if nw <= w && nh <= h {
@@ -404,6 +418,20 @@ pub fn stitch(shots: Vec<((f32, f32), crate::mac::Shot)>, display: u32) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turn_moves_pixels_where_points_go() {
+        // A 3×2 image whose pixels carry their own index.
+        let px: Vec<u8> = (0..6u8).flat_map(|i| [i; 4]).collect();
+        for clockwise in [true, false] {
+            let out = turn(&px, 3, 2, clockwise);
+            for (x, y) in [(0, 0), (2, 0), (1, 1)] {
+                let (tx, ty) = crate::doc::turned((x as f32 + 0.5, y as f32 + 0.5), clockwise, (3., 2.));
+                assert_eq!(out[(ty as usize * 2 + tx as usize) * 4], (y * 3 + x) as u8);
+            }
+        }
+        assert_eq!(turn(&turn(&px, 3, 2, true), 2, 3, false), px);
+    }
 
     #[test]
     fn stitch_lays_displays_out_at_the_sharpest_scale() {

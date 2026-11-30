@@ -8,6 +8,7 @@ The main capture mode. The cursor turns into a crosshair and the user drags a re
 
 ## Shottr behavior (observed)
 
+- Since 1.10 Shottr has a grabber of its own, Advanced Area Capture, which wasn't tried here: see [what 1.10 added](../feature-map-reference.md#new-in-110-not-observed). The rest of this page is 1.9.3, and the legacy mode 1.10 keeps.
 - The overlay is macOS's own interactive screenshot UI, not Shottr's. Shottr runs `screencapture -x -i <tmp>/SCR-….png` and opens the file it writes (checked in the process list for the menu item and the `shottr://grab/area` deep link). Everything below about the crosshair is therefore system behavior.
 - The crosshair cursor shows the **live cursor position in points** next to it (`642 / 332`).
 - While dragging, the selection is drawn as a light overlay, and the label next to the cursor switches to the **selection size** (`439 / 229`).

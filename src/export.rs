@@ -284,21 +284,42 @@ pub fn for_save(pixmap: &Pixmap, scale: f32, format: SaveFormat) -> (Vec<u8>, &'
         }
         _ => {}
     }
-    if !opaque {
+    let jpeg = format == SaveFormat::Jpeg && w < 65535 && h < 65535;
+    if !opaque && !jpeg {
         return (png_bytes(w, h, &rgba, png::ColorType::Rgba, scale, png::Compression::Balanced), "png");
     }
-    let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
-    // A fast PNG is twice the size, and loses to JPEG even on UI screenshots.
-    let png = png_bytes(w, h, &rgb, png::ColorType::Rgb, scale, png::Compression::Balanced);
-    if format == SaveFormat::Auto && w < 65535 && h < 65535 {
+    // A JPEG that was asked for by name shows transparency as white.
+    let over_white = |c: u8, a: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32) + 127) / 255) as u8;
+    let rgb: Vec<u8> = match opaque {
+        true => rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect(),
+        false => rgba.chunks_exact(4).flat_map(|p| [over_white(p[0], p[3]), over_white(p[1], p[3]), over_white(p[2], p[3])]).collect(),
+    };
+    let encode_jpeg = || {
         let mut out = Vec::new();
         let mut encoder = jpeg::JpegEncoder::new_with_quality(&mut out, 92);
         encoder.set_pixel_density(jpeg::PixelDensity::dpi((72. * scale).round() as u16));
-        if encoder.encode(&rgb, w, h, image::ExtendedColorType::Rgb8).is_ok() && out.len() < png.len() {
-            return (out, "jpeg");
-        }
+        encoder.encode(&rgb, w, h, image::ExtendedColorType::Rgb8).is_ok().then_some(out)
+    };
+    if jpeg && let Some(out) = encode_jpeg() {
+        return (out, "jpeg");
+    }
+    // A fast PNG is twice the size, and loses to JPEG even on UI screenshots.
+    let png = png_bytes(w, h, &rgb, png::ColorType::Rgb, scale, png::Compression::Balanced);
+    if format == SaveFormat::Auto && w < 65535 && h < 65535 && let Some(out) = encode_jpeg().filter(|out| out.len() < png.len()) {
+        return (out, "jpeg");
     }
     (png, "png")
+}
+
+/// The format an extension typed into Save As asks for.
+pub fn format_for(extension: &str) -> Option<SaveFormat> {
+    match extension.to_ascii_lowercase().as_str() {
+        "png" => Some(SaveFormat::Png),
+        "jpg" | "jpeg" => Some(SaveFormat::Jpeg),
+        "webp" => Some(SaveFormat::WebP),
+        "avif" => Some(SaveFormat::Avif),
+        _ => None,
+    }
 }
 
 /// Saves an unedited capture, returning the path: the format sets its extension.
@@ -440,6 +461,9 @@ mod tests {
         assert_eq!(ext(&pixmap(255, true), SaveFormat::Png), "png");
         assert_eq!(ext(&pixmap(255, false), SaveFormat::Auto), "png");
         assert_eq!(ext(&pixmap(128, true), SaveFormat::Auto), "png");
+        assert_eq!(ext(&pixmap(128, true), SaveFormat::Jpeg), "jpeg");
+        assert_eq!(format_for("JPG"), Some(SaveFormat::Jpeg));
+        assert_eq!(format_for("v2"), None);
     }
 
     #[test]

@@ -283,6 +283,7 @@ fn pointer_mask() -> Option<KeyButMask> {
 /// Whether a key is held right now. `code` is the macOS key code the shared code uses.
 pub fn key_pressed(code: u16) -> bool {
     let keysym = match code {
+        6 => 0x7A,
         18 => 0x31,
         19 => 0x32,
         48 => 0xFF09,
