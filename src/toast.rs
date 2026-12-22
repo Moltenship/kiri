@@ -168,6 +168,9 @@ fn notify(text: SharedString, action: Option<Action>, style: Style, cx: &mut App
             }
         });
     }
+    // Sending takes a moment, and the button works only while Kiri runs.
+    let up = Duration::from_secs(if action.is_some() { 10 } else { 2 });
+    crate::work(cx, async move |cx| cx.background_executor().timer(up).await);
     let posted = cx.default_global::<Posted>();
     posted.count += 1;
     posted.progress = style == Style::Progress;

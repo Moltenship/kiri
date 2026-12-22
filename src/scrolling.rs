@@ -41,7 +41,7 @@ pub fn start(rect: (f32, f32, f32, f32), display: u32, up: bool, cx: &mut App) {
     cx.set_global(Session { running: true, stop: false });
     crate::grab_escape(true, cx);
     let hud = open_hud(rect, display, manual, cx);
-    cx.spawn(async move |cx| {
+    crate::work(cx, async move |cx| {
         let result = run(rect, display, up, reverse, manual, max_height, stride, hud.as_ref().map(|h| &h.1), cx).await;
         let (result, note) = result.unzip();
         let image = match result {
@@ -67,8 +67,7 @@ pub fn start(rect: (f32, f32, f32, f32), display: u32, up: bool, cx: &mut App) {
                 crate::toast::show(note, cx);
             }
         });
-    })
-    .detach();
+    });
 }
 
 /// Stops a running capture and keeps what was stitched so far.

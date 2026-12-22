@@ -221,8 +221,9 @@ pub(crate) fn qr(bgra: &[u8], width: u32, height: u32) -> Option<String> {
     })
 }
 
-/// Recognized text is often ready while Kiri has no window, where Linux needs Kiri's own clipboard.
-fn write_text(text: String, cx: &mut gpui_kit::App) {
+/// Text for other apps. On Linux it goes through Kiri's own clipboard, which works without a
+/// window and tells when Kiri still holds what was copied.
+pub fn write_text(text: String, cx: &mut gpui_kit::App) {
     #[cfg(target_os = "linux")]
     let _ = (crate::linux::copy_text(&text), cx);
     #[cfg(not(target_os = "linux"))]
@@ -246,7 +247,7 @@ fn copy_text(text: String, join: bool, cx: &mut gpui_kit::App) {
 pub fn recognize_and_copy(bgra: Vec<u8>, w: u32, h: u32, cx: &mut gpui_kit::App) {
     let s = crate::settings::get(cx);
     let (languages, join) = (s.ocr_languages.clone(), s.ocr_join_lines);
-    cx.spawn(async move |cx| {
+    crate::work(cx, async move |cx| {
         let result = cx
             .background_executor()
             .spawn(async move { recognize(&bgra, w, h, &languages) })
@@ -264,8 +265,7 @@ pub fn recognize_and_copy(bgra: Vec<u8>, w: u32, h: u32, cx: &mut gpui_kit::App)
             Ok(Recognized::Nothing) => crate::toast::show(tr!("No text detected"), cx),
             Err(err) => crate::toast::show(err, cx),
         });
-    })
-    .detach();
+    });
 }
 
 /// Vision builds its model cache on first use, which takes many seconds once per
