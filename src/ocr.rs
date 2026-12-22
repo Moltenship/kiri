@@ -228,7 +228,9 @@ pub(crate) fn qr(bgra: &[u8], width: u32, height: u32) -> Option<String> {
 pub(crate) fn best(readings: &[String]) -> usize {
     let scores: Vec<_> = readings.iter().map(|text| letters_in_words(text)).collect();
     let most = (0..scores.len()).rev().max_by_key(|&i| scores[i]).unwrap_or(0);
-    if scores[most] * 10 > scores[0] * 11 { most } else { 0 }
+    // Garbage can run a letter or two longer: "Имя" reads as "VIMA".
+    let clearly = scores[most] * 10 > scores[0] * 11 && scores[most] >= scores[0] + 3;
+    if scores[0] == 0 || clearly { most } else { 0 }
 }
 
 /// Letters in what could be words. Text in a script the recognizer doesn't know comes out as
@@ -358,6 +360,8 @@ mod best_tests {
             assert_eq!(pick(en, ru), en);
         }
         assert_eq!(pick("Все", "Bce"), "Все");
+        assert_eq!(pick("Имя", "VIMA"), "Имя");
+        assert_eq!(pick("Войти", "BOVITVI"), "Войти");
         assert_eq!(pick("Окно", "OKHO"), "Окно");
     }
 }
