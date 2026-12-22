@@ -221,6 +221,31 @@ pub(crate) fn qr(bgra: &[u8], width: u32, height: u32) -> Option<String> {
     })
 }
 
+/// Which of several recognizers' readings of one image fits it, given whether each one's script is
+/// Latin. Recognizers for other scripts read Latin text too, only worse, so theirs has to hold a
+/// fair share of letters that Latin text can't be mistaken for.
+#[cfg(any(windows, test))]
+pub(crate) fn best(readings: &[(bool, String)]) -> usize {
+    // "HOME" comes back from a Cyrillic or Greek recognizer in its own look-alike letters.
+    const LOOKALIKES: &str = "АВЕКМНОРСТУХІЈЅаеорсухіјѕΑΒΕΖΗΙΚΜΝΟΡΤΥΧο";
+    let foreign = |text: &str| {
+        let letters = text.chars().filter(|c| c.is_alphabetic());
+        let (all, foreign) = letters.fold((0, 0), |(all, foreign), c| {
+            let latin = matches!(c, '\0'..='\u{24F}' | '\u{1E00}'..='\u{1EFF}') || LOOKALIKES.contains(c);
+            (all + 1, foreign + usize::from(!latin))
+        });
+        if foreign * 5 >= all { foreign } else { 0 }
+    };
+    let mut best = (0, readings.iter().position(|(latin, _)| *latin).unwrap_or(0));
+    for (i, (_, text)) in readings.iter().enumerate() {
+        let score = foreign(text);
+        if score > best.0 {
+            best = (score, i);
+        }
+    }
+    best.1
+}
+
 /// Text for other apps. On Linux it goes through Kiri's own clipboard, which works without a
 /// window and tells when Kiri still holds what was copied.
 pub fn write_text(text: String, cx: &mut gpui_kit::App) {
@@ -246,11 +271,13 @@ fn copy_text(text: String, join: bool, cx: &mut gpui_kit::App) {
 /// The overlay's OCR capture: recognize off the main thread, copy, confirm.
 pub fn recognize_and_copy(bgra: Vec<u8>, w: u32, h: u32, cx: &mut gpui_kit::App) {
     let s = crate::settings::get(cx);
-    let (languages, join) = (s.ocr_languages.clone(), s.ocr_join_lines);
+    let (chosen, join) = (s.ocr_languages.clone(), s.ocr_join_lines);
+    // A missing Windows language reads as no text at all, so say which ones there are.
+    let name_languages = cfg!(windows) && chosen.is_empty();
     crate::work(cx, async move |cx| {
         let result = cx
             .background_executor()
-            .spawn(async move { recognize(&bgra, w, h, &languages) })
+            .spawn(async move { recognize(&bgra, w, h, &chosen) })
             .await;
         cx.update(|cx| match result {
             Ok(Recognized::Barcode(code)) => {
@@ -262,6 +289,10 @@ pub fn recognize_and_copy(bgra: Vec<u8>, w: u32, h: u32, cx: &mut gpui_kit::App)
                 crate::toast::done(toast, open, cx);
             }
             Ok(Recognized::Text(text)) => copy_text(text, join, cx),
+            Ok(Recognized::Nothing) if name_languages => {
+                let names = languages().iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
+                crate::toast::show(tr!("No text detected. Languages Windows can read: {languages}", languages = names), cx)
+            }
             Ok(Recognized::Nothing) => crate::toast::show(tr!("No text detected"), cx),
             Err(err) => crate::toast::show(err, cx),
         });
@@ -281,6 +312,27 @@ pub fn warm_up(cx: &gpui_kit::App) {
             let _ = recognize(&blank, 64, 32, &[]);
         })
         .detach();
+}
+
+#[cfg(test)]
+mod best_tests {
+    use super::best;
+
+    #[test]
+    fn the_reading_in_the_text_s_own_script_wins() {
+        let pick = |readings: &[(bool, &str)]| best(&readings.iter().map(|(latin, text)| (*latin, text.to_string())).collect::<Vec<_>>());
+        let (en, ru) = (true, false);
+        // As Windows' English and Russian recognizers read them.
+        assert_eq!(pick(&[(en, "CbeUJb euaé 3TVlX MffKVIX +paHUY3CKl,1X 6YJ10K"), (ru, "Съешь ещё этих мягких французских булок")]), 1);
+        assert_eq!(pick(&[(en, "The quick brown fox jumps"), (ru, "The quick brown fох jumps")]), 0);
+        assert_eq!(pick(&[(ru, "The quick brown fох jumps"), (en, "The quick brown fox jumps")]), 1);
+        assert_eq!(pick(&[(en, "HOME"), (ru, "НОМЕ")]), 0);
+        assert_eq!(pick(&[(en, "The quick brown fox CbeUJb euaé 3TVlX"), (ru, "The quick brown fox Съешь ещё этих")]), 1);
+        assert_eq!(pick(&[(en, "Zwölf Boxkämpfer"), (ru, "Zwölf Вохkämpfer")]), 0);
+        assert_eq!(pick(&[(en, ""), (ru, "ж"), (false, "屏幕截图工具")]), 2);
+        assert_eq!(pick(&[(en, ""), (ru, "")]), 0);
+        assert_eq!(pick(&[(ru, "12345")]), 0);
+    }
 }
 
 #[cfg(test)]

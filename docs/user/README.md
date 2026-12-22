@@ -70,7 +70,7 @@ Everything in this guide works the same way, with Ctrl where macOS uses `⌘` an
 - The capture shortcuts are Ctrl+Shift+2 for Capture Area, Ctrl+Shift+1 for Capture Screen, and Ctrl+Shift+3 for Recognize Text or QR. Use Print Screen in Settings → Hotkeys takes PrtScn from Snipping Tool and gives it to Capture Area, and Shift+PrtScn to Capture Screen. To give PrtScn back to Snipping Tool, turn on Print Screen opens Snipping Tool there.
 - Capture Area always uses Kiri's selection, so Freeze the screen is always available.
 - Alt while drawing an arrow points it back at where you started, and Ctrl draws it from the center.
-- Recognize Text reads the languages installed in Windows, or the one picked in Settings. Of the barcodes, only QR codes are read.
+- Recognize Text finds the text's language among those installed in Windows, or reads only the one picked in Settings → Advanced. To read another language, add it in Windows Settings → Time & language. Of the barcodes, only QR codes are read.
 - The editor has no menu bar: its Menu button holds the same commands, and F11 toggles full screen.
 - Windows asks for no permissions, but Kiri can't scroll windows of apps that run as administrator.
 

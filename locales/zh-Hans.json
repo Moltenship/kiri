@@ -214,6 +214,7 @@
   "Code copied: {text}": "已拷贝条码内容：{text}",
   "Open": "打开",
   "No text detected": "未检测到文本",
+  "No text detected. Languages Windows can read: {languages}": "未检测到文本。Windows 可识别的语言：{languages}",
   "Welcome to Kiri": "欢迎使用 Kiri",
   "Allowed": "已允许",
   "Allow…": "允许…",

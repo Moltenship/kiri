@@ -214,6 +214,7 @@
   "Code copied: {text}": "Код скопирован: {text}",
   "Open": "Открыть",
   "No text detected": "Текст не найден",
+  "No text detected. Languages Windows can read: {languages}": "Текст не найден. Языки, которые читает Windows: {languages}",
   "Welcome to Kiri": "Добро пожаловать в Kiri",
   "Allowed": "Разрешено",
   "Allow…": "Разрешить…",

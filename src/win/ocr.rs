@@ -3,7 +3,7 @@
 
 use windows::Globalization::Language;
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
-use windows::Media::Ocr::OcrEngine;
+use windows::Media::Ocr::{OcrEngine, OcrResult};
 use windows::Storage::Streams::DataWriter;
 use windows::core::HSTRING;
 
@@ -40,20 +40,30 @@ pub fn languages() -> &'static [(String, String)] {
     })
 }
 
-/// Lines top to bottom with their boxes. An empty `languages` reads in the user's languages.
+/// The recognizers to read with, each with whether its script is Latin: the one picked, or every
+/// installed one, the user's first language first.
+fn engines(languages: &[String]) -> Vec<(bool, OcrEngine)> {
+    let create = |language: &Language| Some((language.Script().ok()? == "Latn", OcrEngine::TryCreateFromLanguage(language).ok()?));
+    if let Some(engine) = languages.first().and_then(|code| create(&Language::CreateLanguage(&HSTRING::from(code)).ok()?)) {
+        return vec![engine];
+    }
+    let first = OcrEngine::TryCreateFromUserProfileLanguages().and_then(|e| e.RecognizerLanguage()?.LanguageTag()).unwrap_or_default();
+    let mut installed: Vec<Language> = OcrEngine::AvailableRecognizerLanguages().map(|l| l.into_iter().collect()).unwrap_or_default();
+    installed.sort_by_key(|l| l.LanguageTag().is_ok_and(|tag| tag != first));
+    installed.iter().filter_map(create).collect()
+}
+
+/// Lines top to bottom with their boxes. An empty `languages` reads in every installed language
+/// and keeps the one that fits, since a recognizer turns text in another script into garbage.
 fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<Vec<(Box4, String)>, String> {
     let fail = |e: windows::core::Error| tr!("Recognition failed: {err}", err = e.message());
     if width == 0 || height == 0 || bgra.len() != (width * height * 4) as usize {
         return Err(tr!("Invalid image").into());
     }
-    let chosen = languages
-        .first()
-        .and_then(|code| OcrEngine::TryCreateFromLanguage(&Language::CreateLanguage(&HSTRING::from(code)).ok()?).ok());
-    let engine = match chosen {
-        Some(engine) => engine,
-        None => OcrEngine::TryCreateFromUserProfileLanguages()
-            .map_err(|_| tr!("Add a language with text recognition in Windows Settings").to_string())?,
-    };
+    let engines = engines(languages);
+    if engines.is_empty() {
+        return Err(tr!("Add a language with text recognition in Windows Settings").into());
+    }
     // Text touching the edge goes unread, so the image gets a margin in its corner color.
     // Larger images are read at a whole fraction of their size.
     let max = OcrEngine::MaxImageDimension().map_err(fail)?.max(2 * MARGIN + 1);
@@ -83,8 +93,16 @@ fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<V
     writer.WriteBytes(&pixels).map_err(fail)?;
     let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&writer.DetachBuffer().map_err(fail)?, BitmapPixelFormat::Bgra8, w as i32, h as i32)
         .map_err(fail)?;
-    let result = engine.RecognizeAsync(&bitmap).map_err(fail)?.join().map_err(fail)?;
     let k = k as f32 / up as f32;
+    let running = engines.iter().map(|(_, engine)| engine.RecognizeAsync(&bitmap)).collect::<Result<Vec<_>, _>>().map_err(fail)?;
+    let mut read = running.into_iter().map(|run| boxes(&run.join().map_err(fail)?, k)).collect::<Result<Vec<_>, _>>()?;
+    let texts: Vec<_> = engines.iter().zip(&read).map(|((latin, _), lines)| (*latin, lines.iter().map(|(_, line)| line.as_str()).collect::<String>())).collect();
+    Ok(read.swap_remove(crate::ocr::best(&texts)))
+}
+
+/// `k` scales the recognizer's pixels back to the image's.
+fn boxes(result: &OcrResult, k: f32) -> Result<Vec<(Box4, String)>, String> {
+    let fail = |e: windows::core::Error| tr!("Recognition failed: {err}", err = e.message());
     let mut lines = Vec::new();
     for line in result.Lines().map_err(fail)? {
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
