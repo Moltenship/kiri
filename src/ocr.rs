@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+
 pub enum Recognized {
     Barcode(String),
     Text(String),
@@ -20,6 +22,7 @@ mod sys {
     };
 
     use super::Recognized;
+    use crate::i18n::{Language, tr};
 
     /// `bgra` is tightly packed BGRA8 (premultiplied alpha, alpha is usually 255), width*height*4 bytes.
     /// `languages` are BCP-47 codes like "en-US", "ru-RU"; empty means automatic language detection.
@@ -95,15 +98,16 @@ mod sys {
         })
     }
 
-    /// Every language this Mac's Vision can read, as (code, name in the user's language). Asked once.
+    /// Every language this Mac's Vision can read, as (code, name in Kiri's language). Asked once for each.
     pub fn languages() -> &'static [(String, String)] {
-        static LANGUAGES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
-        LANGUAGES.get_or_init(|| {
+        static LANGUAGES: [std::sync::OnceLock<Vec<(String, String)>>; Language::ALL.len()] = [const { std::sync::OnceLock::new() }; _];
+        let language = crate::i18n::current();
+        LANGUAGES[language as usize].get_or_init(|| {
             autoreleasepool(|_| {
                 let Ok(codes) = (unsafe { text_request(true).supportedRecognitionLanguagesAndReturnError() }) else {
                     return Vec::new();
                 };
-                let locale = NSLocale::currentLocale();
+                let locale = NSLocale::localeWithLocaleIdentifier(&NSString::from_str(language.tag()));
                 codes
                     .iter()
                     .map(|code| {
@@ -146,7 +150,7 @@ mod sys {
     fn perform(handler: &VNImageRequestHandler, request: &VNRequest) -> Result<(), String> {
         handler
             .performRequests_error(&NSArray::from_slice(&[request]))
-            .map_err(|e| format!("Recognition failed: {}", e.localizedDescription()))
+            .map_err(|e| tr!("Recognition failed: {err}", err = e.localizedDescription()))
     }
 
     fn handler(
@@ -167,7 +171,7 @@ mod sys {
     fn cg_image(bgra: &[u8], width: u32, height: u32) -> Result<CFRetained<CGImage>, String> {
         let (w, h) = (width as usize, height as usize);
         if w == 0 || h == 0 || w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(bgra.len()) {
-            return Err("Invalid image".into());
+            return Err(tr!("Invalid image").into());
         }
         // Copied so Vision never reads the caller's buffer after we return.
         let provider = CGDataProvider::with_cf_data(Some(&CFData::from_bytes(bgra)));
@@ -189,7 +193,7 @@ mod sys {
                 CGColorRenderingIntent::RenderingIntentDefault,
             )
         }
-        .ok_or_else(|| "Invalid image".into())
+        .ok_or_else(|| tr!("Invalid image").into())
     }
 }
 
@@ -230,9 +234,9 @@ fn copy_text(text: String, join: bool, cx: &mut gpui_kit::App) {
     let copied = if join { text.replace('\n', " ") } else { text.clone() };
     let preview = copied.split_whitespace().collect::<Vec<_>>().join(" ");
     write_text(copied, cx);
-    let label = if join { "Add breaks" } else { "Cut breaks" };
+    let label = if join { tr!("Add breaks") } else { tr!("Cut breaks") };
     crate::toast::done(
-        format!("Text copied: {preview}"),
+        tr!("Text copied: {text}", text = preview),
         Some((label, std::rc::Rc::new(move |cx: &mut gpui_kit::App| copy_text(text.clone(), !join, cx)))),
         cx,
     );
@@ -250,14 +254,14 @@ pub fn recognize_and_copy(bgra: Vec<u8>, w: u32, h: u32, cx: &mut gpui_kit::App)
         cx.update(|cx| match result {
             Ok(Recognized::Barcode(code)) => {
                 write_text(code.clone(), cx);
-                let toast = format!("Code copied: {code}");
+                let toast = tr!("Code copied: {text}", text = code);
                 let url = code.starts_with("http://") || code.starts_with("https://");
                 let open: Option<crate::toast::Action> =
-                    url.then(|| ("Open", std::rc::Rc::new(move |cx: &mut gpui_kit::App| cx.open_url(&code)) as _));
+                    url.then(|| (tr!("Open"), std::rc::Rc::new(move |cx: &mut gpui_kit::App| cx.open_url(&code)) as _));
                 crate::toast::done(toast, open, cx);
             }
             Ok(Recognized::Text(text)) => copy_text(text, join, cx),
-            Ok(Recognized::Nothing) => crate::toast::show("No text detected", cx),
+            Ok(Recognized::Nothing) => crate::toast::show(tr!("No text detected"), cx),
             Err(err) => crate::toast::show(err, cx),
         });
     })

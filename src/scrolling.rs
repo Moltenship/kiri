@@ -6,6 +6,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme, Sizable, h_flex};
 use gpui_kit::*;
 
+use crate::i18n::tr;
 use crate::mac::{self, Shot};
 #[cfg(not(target_os = "macos"))]
 use crate::mac::scrolling as sys;
@@ -34,7 +35,7 @@ pub fn start(rect: (f32, f32, f32, f32), display: u32, up: bool, cx: &mut App) {
     // Each wheel step moves 20% to 60% of the area, so frames always overlap.
     let stride = 0.1 + 0.1 * s.scroll_speed.clamp(1, 5) as f32;
     if !manual && !sys::accessibility_trusted() {
-        crate::toast::show("Scrolling capture needs Accessibility permission, or turn on Scroll by hand in Settings", cx);
+        crate::toast::show(tr!("Scrolling capture needs Accessibility permission, or turn on Scroll by hand in Settings"), cx);
         return;
     }
     cx.set_global(Session { running: true, stop: false });
@@ -147,7 +148,7 @@ async fn run(
                 still = 0;
                 set_hud(stitcher.height(), false, cx);
                 if stitcher.height() >= max_height {
-                    note = Some("Max height reached");
+                    note = Some(tr!("Max height reached"));
                     break;
                 }
             }
@@ -156,7 +157,7 @@ async fn run(
                 still += 1;
                 if still == 2 {
                     if stitcher.height() == h {
-                        note = Some("Nothing scrolled. Try Reverse scroll direction or Scroll by hand in Settings.");
+                        note = Some(tr!("Nothing scrolled. Try Reverse scroll direction or Scroll by hand in Settings."));
                     }
                     break;
                 }
@@ -164,7 +165,7 @@ async fn run(
             // The last good frame stays the reference, so scrolling back to it resumes.
             Step::Failed if manual => set_hud(stitcher.height(), true, cx),
             Step::Failed => {
-                note = Some("Stopped where the next frame didn't overlap the last one");
+                note = Some(tr!("Stopped where the next frame didn't overlap the last one"));
                 break;
             }
         }
@@ -227,13 +228,13 @@ impl Render for Hud {
                 .text_sm()
                 .text_color(cx.theme().popover_foreground)
                 .child(match (self.manual, self.lost) {
-                    (true, true) => "Lost track. Scroll back a little".to_string(),
-                    (true, false) => format!("Scroll slowly… {} px", self.height),
-                    _ => format!("Scrolling… {} px", self.height),
+                    (true, true) => tr!("Lost track. Scroll back a little").to_string(),
+                    (true, false) => tr!("Scroll slowly… {n} px", n = self.height),
+                    _ => tr!("Scrolling… {n} px", n = self.height),
                 })
                 .child(
                     Button::new("stop")
-                        .label(if self.manual { "Done" } else { "Stop" })
+                        .label(if self.manual { tr!("Done") } else { tr!("Stop") })
                         .small()
                         .rounded_full()
                         .on_click(|_, _, cx| stop(cx)),

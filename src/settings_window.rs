@@ -14,6 +14,7 @@ use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::i18n::{self, Language, Text, tr};
 use crate::settings::{self, AreaSelection, Capture, ColorFormat, Preview, SaveFormat, WindowBackground};
 
 actions!(settings_window, [CloseSettings]);
@@ -40,19 +41,19 @@ pub fn system_conflict(keys: &str, cx: &App) -> Option<String> {
 }
 
 fn conflict(keys: &str, taken: &crate::mac::SystemShortcut) -> String {
-    let uses = format!("{} uses {} for “{}”", crate::platform_text("macOS", "Windows"), pretty(keys), taken.name);
+    let (keys, name) = (pretty(keys), &taken.name);
     #[cfg(windows)]
     return match taken.switch {
-        Some(switch) => format!("{uses}. Turn off “{switch}” in Kiri's Hotkeys settings."),
-        None => format!("{uses}, so Kiri may not get it."),
+        Some(switch) => tr!("Windows uses {keys} for “{name}”. Turn off “{switch}” in Kiri's Hotkeys settings.", keys = keys, name = name, switch = switch.get()),
+        None => tr!("Windows uses {keys} for “{name}”, so Kiri may not get it.", keys = keys, name = name),
     };
     #[cfg(target_os = "linux")]
-    return uses;
+    return format!("{keys}: {name}");
     // No section: it isn't in Apple's table.
     #[cfg(target_os = "macos")]
     match taken.section.as_str() {
-        "" => format!("{uses}. Turn it off in Keyboard Shortcuts."),
-        section => format!("{uses}. Turn it off in Keyboard Shortcuts › {section}."),
+        "" => tr!("macOS uses {keys} for “{name}”. Turn it off in Keyboard Shortcuts.", keys = keys, name = name),
+        section => tr!("macOS uses {keys} for “{name}”. Turn it off in Keyboard Shortcuts › {section}.", keys = keys, name = name, section = section),
     }
 }
 
@@ -62,14 +63,28 @@ pub const SYSTEM_KEYS: (&str, &str) = if cfg!(windows) { ("shift+printscreen", "
 /// Gives Capture Screen and Capture Area `(screen, area)`; `SYSTEM_KEYS` turns those off in the system first.
 pub fn set_capture_keys((screen, area): (&str, &str), cx: &mut App) {
     if (screen, area) == SYSTEM_KEYS && let Err(err) = crate::mac::release_screenshot_keys() {
-        let whose = crate::platform_text("the macOS shortcuts", "Snipping Tool on Print Screen");
-        crate::toast::show(format!("Couldn't turn off {whose}: {err}"), cx);
+        let text = match cfg!(target_os = "macos") {
+            true => tr!("Couldn't turn off the macOS shortcuts: {err}", err = err),
+            false => tr!("Couldn't turn off Snipping Tool on Print Screen: {err}", err = err),
+        };
+        crate::toast::show(text, cx);
     }
     refresh_system_shortcuts(cx);
     settings::update(cx, |s| {
         s.hotkeys.insert(Capture::Fullscreen, Some(screen.into()));
         s.hotkeys.insert(Capture::Area, Some(area.into()));
     });
+}
+
+/// The system's language, or one picked by its own name.
+pub fn language_picker(cx: &App) -> AnyElement {
+    let picked = settings::get(cx).language;
+    let labels = std::iter::once(tr!("language|System")).chain(Language::ALL.map(Language::name));
+    let selected = picked.map_or(0, |language| language as usize + 1);
+    dropdown("language", labels.map(SharedString::from).collect(), Some(selected), |i, cx| {
+        settings::update(cx, |s| s.language = i.checked_sub(1).map(|i| Language::ALL[i]));
+        crate::apply_language(cx);
+    })
 }
 
 pub fn login_switch() -> Switch {
@@ -93,7 +108,7 @@ pub fn open(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(820.), px(640.)), cx))),
         titlebar: Some(TitlebarOptions {
-            title: Some("Kiri Settings".into()),
+            title: Some(tr!("Kiri Settings").into()),
             appears_transparent: true,
             traffic_light_position: Some(point(px(20.), px(20.))),
         }),
@@ -118,6 +133,8 @@ pub fn open(cx: &mut App) {
 pub struct SettingsWindow {
     focus: FocusHandle,
     page: usize,
+    /// What the texts set once, outside `render`, are in.
+    language: Language,
     search: Entity<InputState>,
     solid: Entity<ColorPickerState>,
     file_name: Entity<InputState>,
@@ -129,7 +146,7 @@ pub struct SettingsWindow {
 impl SettingsWindow {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         refresh_system_shortcuts(cx);
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings…"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search settings…")));
         let template = settings::get(cx).file_name.clone();
         let file_name = cx.new(|cx| {
             let mut input = InputState::new(window, cx).placeholder(settings::FILE_NAME);
@@ -150,7 +167,13 @@ impl SettingsWindow {
             // Import replaces settings under the fields that keep their own text.
             cx.observe_global_in::<settings::Current>(window, |this, window, cx| {
                 let s = settings::get(cx).clone();
-                if this.file_name.read(cx).value() != s.file_name.as_str() {
+                let retranslate = this.language != i18n::current();
+                if retranslate {
+                    this.language = i18n::current();
+                    window.set_window_title(tr!("Kiri Settings"));
+                    this.search.update(cx, |input, cx| input.set_placeholder(tr!("Search settings…"), window, cx));
+                }
+                if retranslate || this.file_name.read(cx).value() != s.file_name.as_str() {
                     this.file_name.update(cx, |input, cx| input.set_value(name_content(&s.file_name), window, cx));
                 }
                 if this.solid.read(cx).value().map(rgb_u32) != Some(s.window_background_color) {
@@ -211,13 +234,13 @@ impl SettingsWindow {
                 }
             }),
         ];
-        Self { focus: cx.focus_handle(), page: 0, search, solid, file_name, max_height, speed, _subscriptions: subscriptions }
+        Self { focus: cx.focus_handle(), page: 0, language: i18n::current(), search, solid, file_name, max_height, speed, _subscriptions: subscriptions }
     }
 }
 
 fn name_token(field: usize) -> InlineToken {
     let (code, name) = settings::NAME_FIELDS[field];
-    InlineToken::new(code, code).with_label(name)
+    InlineToken::new(code, code).with_label(name.get())
 }
 
 /// A file-name template with its named fields as tokens. The text stays the strftime template.
@@ -252,7 +275,7 @@ fn name_builder(input: &Entity<InputState>, cx: &App) -> AnyElement {
             .active(|s| s.bg(theme.secondary_active))
             .text_xs()
             .cursor_pointer()
-            .child(*name)
+            .child(name.get())
             .child(div().text_color(theme.muted_foreground).child(crate::mac::strftime(code)))
             .on_click(move |_, window, cx| {
                 input.update(cx, |input, cx| {
@@ -377,9 +400,9 @@ fn dropdown(id: impl Into<ElementId>, labels: Vec<SharedString>, selected: Optio
         .into_any_element()
 }
 
-fn choice<T: Copy + PartialEq + 'static>(
+fn choice<T: Copy + PartialEq + 'static, L: Copy + Into<SharedString>>(
     id: &'static str,
-    options: &'static [(T, &'static str)],
+    options: &'static [(T, L)],
     get: fn(&settings::Settings) -> T,
     set: fn(&mut settings::Settings, T),
     cx: &App,
@@ -387,7 +410,7 @@ fn choice<T: Copy + PartialEq + 'static>(
     let now = get(settings::get(cx));
     dropdown(
         id,
-        options.iter().map(|(_, l)| SharedString::from(*l)).collect(),
+        options.iter().map(|(_, l)| (*l).into()).collect(),
         options.iter().position(|(o, _)| *o == now),
         move |i, cx| settings::update(cx, |s| set(s, options[i].0)),
     )
@@ -420,18 +443,19 @@ fn button(id: &'static str, label: &'static str, on_click: impl Fn(&mut App) + '
     Button::new(id).label(label).outline().small().on_click(move |_, _, cx| on_click(cx))
 }
 
-const SAVE_FORMATS: &[(SaveFormat, &str)] = &[
-    (SaveFormat::Auto, "Auto (PNG or JPEG)"),
-    (SaveFormat::Png, "PNG"),
-    (SaveFormat::WebP, "WebP"),
-    (SaveFormat::Avif, "AVIF"),
+const SAVE_FORMATS: &[(SaveFormat, Text)] = &[
+    (SaveFormat::Auto, Text("Auto (PNG or JPEG)")),
+    (SaveFormat::Png, Text("PNG")),
+    (SaveFormat::WebP, Text("WebP")),
+    (SaveFormat::Avif, Text("AVIF")),
 ];
-const HIDE_AFTER: &[(u32, &str)] = &[(0, "Manually"), (3, "After 3 seconds"), (5, "After 5 seconds"), (10, "After 10 seconds")];
+const HIDE_AFTER: &[(u32, Text)] =
+    &[(0, Text("Manually")), (3, Text("After 3 seconds")), (5, Text("After 5 seconds")), (10, Text("After 10 seconds"))];
 const SELECTIONS: &[(AreaSelection, &str)] = &[(AreaSelection::System, "macOS"), (AreaSelection::Kiri, "Kiri")];
-const CMD_Q: &[(settings::CmdQ, &str)] = &[
-    (settings::CmdQ::Ask, "Ask"),
-    (settings::CmdQ::Quit, "Quits Kiri"),
-    (settings::CmdQ::CloseWindow, "Closes the window"),
+const CMD_Q: &[(settings::CmdQ, Text)] = &[
+    (settings::CmdQ::Ask, Text("Ask")),
+    (settings::CmdQ::Quit, Text("Quits Kiri")),
+    (settings::CmdQ::CloseWindow, Text("Closes the window")),
 ];
 
 fn general(file_name: &Entity<InputState>, cx: &App) -> Page {
@@ -441,8 +465,8 @@ fn general(file_name: &Entity<InputState>, cx: &App) -> Page {
         Some(rest) => format!("~/{}", rest.display()),
         None => dir.display().to_string(),
     };
-    let folder = button("folder", "Choose…", |cx| {
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Choose".into()) });
+    let folder = button("folder", tr!("Choose…"), |cx| {
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn(async move |cx| {
             if let Ok(Ok(Some(paths))) = rx.await
                 && let Some(dir) = paths.into_iter().next()
@@ -453,53 +477,53 @@ fn general(file_name: &Entity<InputState>, cx: &App) -> Page {
         .detach();
     });
     Page {
-        title: "General",
+        title: tr!("General"),
         icon: IconName::Settings,
         groups: vec![
             group(
                 None,
                 [
-                    row("Launch at login", login_switch()),
-                    row("Appearance", appearance_picker(64., cx)),
-                    row("Check for updates automatically", toggle("updates", |s| s.auto_update, |s, v| s.auto_update = v, cx))
-                        .description(format!(
-                            "Checks GitHub once a day. A red dot on the {} icon means a new version is out. This is {}.",
-                            crate::platform_text("menu bar", "tray"),
-                            env!("CARGO_PKG_VERSION")
-                        )),
+                    row(tr!("Launch at login"), login_switch()),
+                    row(tr!("Language"), language_picker(cx)),
+                    row(tr!("Appearance"), appearance_picker(64., cx)),
+                    row(tr!("Check for updates automatically"), toggle("updates", |s| s.auto_update, |s, v| s.auto_update = v, cx))
+                        .description(match cfg!(target_os = "macos") {
+                            true => tr!("Checks GitHub once a day. A red dot on the menu bar icon means a new version is out. This is {version}.", version = env!("CARGO_PKG_VERSION")),
+                            false => tr!("Checks GitHub once a day. A red dot on the tray icon means a new version is out. This is {version}.", version = env!("CARGO_PKG_VERSION")),
+                        }),
                 ],
             ),
             group(
-                "After capture",
+                tr!("After capture"),
                 [
-                    row("Show", toggle("show", |s| s.after_show, |s, v| s.after_show = v, cx)),
-                    row("Copy to clipboard", toggle("copy", |s| s.after_copy, |s, v| s.after_copy = v, cx)),
-                    row("Save to folder", toggle("save", |s| s.after_save, |s, v| s.after_save = v, cx)),
-                    row("Show in", preview_picker(cx))
-                        .description("The thumbnail is a small card with Copy, Save, Edit, and Pin."),
-                    row("Hide thumbnail", choice("hide", HIDE_AFTER, |s| s.thumbnail_seconds, |s, v| s.thumbnail_seconds = v, cx))
+                    row(tr!("Show"), toggle("show", |s| s.after_show, |s, v| s.after_show = v, cx)),
+                    row(tr!("Copy to clipboard"), toggle("copy", |s| s.after_copy, |s, v| s.after_copy = v, cx)),
+                    row(tr!("Save to folder"), toggle("save", |s| s.after_save, |s, v| s.after_save = v, cx)),
+                    row(tr!("Show in"), preview_picker(cx))
+                        .description(tr!("The thumbnail is a small card with Copy, Save, Edit, and Pin.")),
+                    row(tr!("Hide thumbnail"), choice("hide", HIDE_AFTER, |s| s.thumbnail_seconds, |s, v| s.thumbnail_seconds = v, cx))
                         .disabled(now.area_preview != Preview::Thumbnail),
-                    row("⌘Q in Kiri's windows", choice("cmd-q", CMD_Q, |s| s.cmd_q, |s, v| s.cmd_q = v, cx)).mac_only(),
-                    row("Confirm saving", toggle("confirm", |s| s.confirmations, |s, v| s.confirmations = v, cx))
-                        .description("A short toast with the folder after saving. Errors always show."),
+                    row(tr!("⌘Q in Kiri's windows"), choice("cmd-q", CMD_Q, |s| s.cmd_q, |s, v| s.cmd_q = v, cx)).mac_only(),
+                    row(tr!("Confirm saving"), toggle("confirm", |s| s.confirmations, |s, v| s.confirmations = v, cx))
+                        .description(tr!("A short toast with the folder after saving. Errors always show.")),
                 ],
             ),
             group(
-                "Saving",
+                tr!("Saving"),
                 [
-                    row("Save folder", folder).description(dir),
-                    row("File name", button("reset-name", "Reset", |cx| settings::update(cx, |s| s.file_name = settings::FILE_NAME.into())))
-                        .description(format!("Saves as “{}”", crate::settings::file_stem(&now.file_name)))
+                    row(tr!("Save folder"), folder).description(dir),
+                    row(tr!("File name"), button("reset-name", tr!("Reset"), |cx| settings::update(cx, |s| s.file_name = settings::FILE_NAME.into())))
+                        .description(tr!("Saves as “{name}”", name = crate::settings::file_stem(&now.file_name)))
                         .below(name_builder(file_name, cx)),
-                    row("Save format", choice("format", SAVE_FORMATS, |s| s.save_format, |s, v| s.save_format = v, cx)).description(match now.save_format {
-                        SaveFormat::Auto => "Saves a JPEG when it is smaller, which suits photos. Transparent images stay PNG.",
-                        SaveFormat::Png => "Every pixel as captured. Opens anywhere.",
-                        SaveFormat::WebP => "Every pixel as captured, in about half the size of a PNG.",
-                        SaveFormat::Avif => "The smallest file, close to the original. Takes longer to save, and very large images stay PNG.",
-                        SaveFormat::Jpeg => "Always a JPEG. Transparency turns white.",
+                    row(tr!("Save format"), choice("format", SAVE_FORMATS, |s| s.save_format, |s, v| s.save_format = v, cx)).description(match now.save_format {
+                        SaveFormat::Auto => tr!("Saves a JPEG when it is smaller, which suits photos. Transparent images stay PNG."),
+                        SaveFormat::Png => tr!("Every pixel as captured. Opens anywhere."),
+                        SaveFormat::WebP => tr!("Every pixel as captured, in about half the size of a PNG."),
+                        SaveFormat::Avif => tr!("The smallest file, close to the original. Takes longer to save, and very large images stay PNG."),
+                        SaveFormat::Jpeg => tr!("Always a JPEG. Transparency turns white."),
                     }),
-                    row(crate::platform_text("Downscale Retina screenshots", "Downscale high-DPI screenshots"), toggle("downscale", |s| s.downscale_retina, |s, v| s.downscale_retina = v, cx))
-                        .description("Copy and save at one pixel per point."),
+                    row(crate::platform_text(tr!("Downscale Retina screenshots"), tr!("Downscale high-DPI screenshots")), toggle("downscale", |s| s.downscale_retina, |s, v| s.downscale_retina = v, cx))
+                        .description(tr!("Copy and save at one pixel per point.")),
                 ],
             ),
         ],
@@ -509,72 +533,72 @@ fn general(file_name: &Entity<InputState>, cx: &App) -> Page {
 fn capture(solid: &Entity<ColorPickerState>, max_height: &Entity<InputState>, speed: &Entity<SliderState>, cx: &App) -> Page {
     let now = settings::get(cx);
     Page {
-        title: "Capture",
+        title: tr!("page|Capture"),
         icon: IconName::Camera,
         groups: vec![
             group(
-                "Area",
+                tr!("Area"),
                 [
-                    row("Selection", choice("selection", SELECTIONS, |s| s.area_selection, |s, v| s.area_selection = v, cx))
+                    row(tr!("Selection"), choice("selection", SELECTIONS, |s| s.area_selection, |s, v| s.area_selection = v, cx))
                         .description(
-                            "macOS selects the same way as ⇧⌘4. Kiri magnifies the screen while Z is held, moves the pointer with the arrow keys by a point or by a pixel with ⌥, remembers the area for Repeat Area Capture, and has the options below.",
+                            tr!("macOS selects the same way as ⇧⌘4. Kiri magnifies the screen while Z is held, moves the pointer with the arrow keys by a point or by a pixel with ⌥, remembers the area for Repeat Area Capture, and has the options below."),
                         )
                         .mac_only(),
-                    row("Freeze the screen while selecting", toggle("freeze", |s| s.freeze_screen, |s, v| s.freeze_screen = v, cx))
-                        .description("Selects on a still of the moment you pressed the hotkey, so menus and hover states stay put.")
+                    row(tr!("Freeze the screen while selecting"), toggle("freeze", |s| s.freeze_screen, |s, v| s.freeze_screen = v, cx))
+                        .description(tr!("Selects on a still of the moment you pressed the hotkey, so menus and hover states stay put."))
                         .disabled(!now.kiri_selects())
                         .direct_only(),
                 ],
             ),
             group(
-                "Screen",
-                [row("All displays in one image", toggle("all-displays", |s| s.fullscreen_all_displays, |s, v| s.fullscreen_all_displays = v, cx))
-                    .description("Capture Screen takes every display as they are arranged, instead of the one under the pointer.")
+                tr!("Screen"),
+                [row(tr!("All displays in one image"), toggle("all-displays", |s| s.fullscreen_all_displays, |s, v| s.fullscreen_all_displays = v, cx))
+                    .description(tr!("Capture Screen takes every display as they are arranged, instead of the one under the pointer."))
                     // X11 reports every monitor as one display.
                     .disabled(cx.displays().len() < 2 && !cfg!(target_os = "linux"))
                     .direct_only()],
             ),
             group(
-                "Windows",
+                tr!("group|Windows"),
                 [
-                    row("Window background", background_picker(cx)).direct_only(),
-                    row("Solid color", ColorPicker::new(solid).small().anchor(Anchor::TopRight))
+                    row(tr!("Window background"), background_picker(cx)).direct_only(),
+                    row(tr!("Solid color"), ColorPicker::new(solid).small().anchor(Anchor::TopRight))
                         .disabled(now.window_background != WindowBackground::Solid)
                         .direct_only(),
                 ],
             ),
             group(
-                "Delayed screenshot",
+                tr!("Delayed screenshot"),
                 [row(
-                    "Delay",
-                    preset("delay", &[1, 2, 3, 5, 10, 15, 30, 60], |v| format!("{v} s"), |s| s.delay_seconds, |s, v| s.delay_seconds = v, cx),
+                    tr!("Delay"),
+                    preset("delay", &[1, 2, 3, 5, 10, 15, 30, 60], |v| tr!("{n} s", n = v), |s| s.delay_seconds, |s, v| s.delay_seconds = v, cx),
                 )],
             ),
             group(
-                "Scrolling capture",
+                tr!("Scrolling capture"),
                 [
-                    row("Max height", Input::new(max_height).small().w(px(110.)).suffix("px")).direct_only(),
+                    row(tr!("Max height"), Input::new(max_height).small().w(px(110.)).suffix("px")).direct_only(),
                     row(
-                        "Speed",
+                        tr!("Speed"),
                         h_flex()
                             .gap_2()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Slow")
+                            .child(tr!("Slow"))
                             .child(div().w(px(160.)).child(Slider::new(speed).horizontal()))
-                            .child("Fast"),
+                            .child(tr!("Fast")),
                     )
-                    .description("Faster scrolls further between frames. Slow down for pages that load as you scroll.")
+                    .description(tr!("Faster scrolls further between frames. Slow down for pages that load as you scroll."))
                     .disabled(now.scroll_manual)
                     .direct_only(),
-                    row("Scroll by hand", toggle("manual", |s| s.scroll_manual, |s, v| s.scroll_manual = v, cx))
+                    row(tr!("Scroll by hand"), toggle("manual", |s| s.scroll_manual, |s, v| s.scroll_manual = v, cx))
                         .description(crate::platform_text(
-                            "Kiri stitches while you scroll, for apps that ignore automatic scrolling. Doesn't need Accessibility.",
-                            "Kiri stitches while you scroll, for apps that ignore automatic scrolling.",
+                            tr!("Kiri stitches while you scroll, for apps that ignore automatic scrolling. Doesn't need Accessibility."),
+                            tr!("Kiri stitches while you scroll, for apps that ignore automatic scrolling."),
                         ))
                         .direct_only(),
-                    row("Reverse scroll direction", toggle("reverse", |s| s.scroll_reverse, |s, v| s.scroll_reverse = v, cx))
-                        .description(crate::platform_text("For apps like Mos or Scroll Reverser that invert the wheel.", "For tools that invert the mouse wheel."))
+                    row(tr!("Reverse scroll direction"), toggle("reverse", |s| s.scroll_reverse, |s, v| s.scroll_reverse = v, cx))
+                        .description(crate::platform_text(tr!("For apps like Mos or Scroll Reverser that invert the wheel."), tr!("For tools that invert the mouse wheel.")))
                         .direct_only(),
                 ],
             ),
@@ -589,30 +613,30 @@ fn editor(cx: &App) -> Page {
         cx.defer(crate::editor::apply_on_top);
     });
     Page {
-        title: "Editor",
+        title: tr!("Editor"),
         icon: IconName::Pen,
         groups: vec![
             group(
-                "Esc closes the editor and",
+                tr!("Esc closes the editor and"),
                 [
-                    row("Copies the image", toggle("esc-copy", |s| s.esc_copies, |s, v| s.esc_copies = v, cx)),
-                    row("Saves the image", toggle("esc-save", |s| s.esc_saves, |s, v| s.esc_saves = v, cx)),
+                    row(tr!("Copies the image"), toggle("esc-copy", |s| s.esc_copies, |s, v| s.esc_copies = v, cx)),
+                    row(tr!("Saves the image"), toggle("esc-save", |s| s.esc_saves, |s, v| s.esc_saves = v, cx)),
                 ],
             ),
-            group("Window", [row("Always on top", on_top)]),
+            group(tr!("Window"), [row(tr!("Always on top"), on_top)]),
             group(
-                "Tools",
-                [row("Open with the last tool", toggle("last-tool", |s| s.reopen_last_tool, |s, v| s.reopen_last_tool = v, cx))
-                    .description("Off, the editor opens with Select.")],
+                tr!("Tools"),
+                [row(tr!("Open with the last tool"), toggle("last-tool", |s| s.reopen_last_tool, |s, v| s.reopen_last_tool = v, cx))
+                    .description(tr!("Off, the editor opens with Select."))],
             ),
             group(
-                "Canvas",
+                tr!("Canvas"),
                 [
-                    row("Measure in pixels", toggle("unit", |s| s.unit_px, |s, v| s.unit_px = v, cx))
-                        .description("Points by default. P toggles it in the editor."),
-                    row("Reverse wheel zoom", toggle("wheel", |s| s.reverse_wheel_zoom, |s, v| s.reverse_wheel_zoom = v, cx)),
-                    row("Color format", choice("color-format", ColorFormat::OPTIONS, |s| s.color_format, |s, v| s.color_format = v, cx))
-                        .description("What Tab copies from the color under the cursor."),
+                    row(tr!("Measure in pixels"), toggle("unit", |s| s.unit_px, |s, v| s.unit_px = v, cx))
+                        .description(tr!("Points by default. P toggles it in the editor.")),
+                    row(tr!("Reverse wheel zoom"), toggle("wheel", |s| s.reverse_wheel_zoom, |s, v| s.reverse_wheel_zoom = v, cx)),
+                    row(tr!("Color format"), choice("color-format", ColorFormat::OPTIONS, |s| s.color_format, |s, v| s.color_format = v, cx))
+                        .description(tr!("What Tab copies from the color under the cursor.")),
                 ],
             ),
         ],
@@ -623,8 +647,8 @@ fn hotkeys(window: &mut Window, cx: &mut App) -> Page {
     #[cfg(not(target_os = "linux"))]
     let system = h_flex()
         .gap_2()
-        .children(KEYBOARD_SETTINGS.map(|url| button("keyboard", "Open Keyboard Shortcuts", move |cx| cx.open_url(url))))
-        .child(button("system-keys", crate::platform_text("Use ⇧⌘3 and ⇧⌘4", "Use Print Screen"), |cx| {
+        .children(KEYBOARD_SETTINGS.map(|url| button("keyboard", tr!("Open Keyboard Shortcuts"), move |cx| cx.open_url(url))))
+        .child(button("system-keys", crate::platform_text(tr!("Use ⇧⌘3 and ⇧⌘4"), tr!("Use Print Screen")), |cx| {
             set_capture_keys(SYSTEM_KEYS, cx);
             crate::rebind_hotkeys(cx);
         }));
@@ -637,29 +661,29 @@ fn hotkeys(window: &mut Window, cx: &mut App) -> Page {
             let recorder = recorder(capture, window, cx);
             let Some((taken, keys)) = taken else { return row(capture.label(), recorder) };
             let open = KEYBOARD_SETTINGS.map(|url| {
-                Button::new(("open-keyboard", capture as usize)).label("Open Settings").outline().small().on_click(move |_, _, cx| cx.open_url(url))
+                Button::new(("open-keyboard", capture as usize)).label(tr!("Open Settings")).outline().small().on_click(move |_, _, cx| cx.open_url(url))
             });
             row(capture.label(), h_flex().gap_2().children(open).child(recorder)).alert(conflict(&keys, taken))
         })
         .collect::<Vec<_>>();
     Page {
-        title: "Hotkeys",
+        title: tr!("Hotkeys"),
         icon: if cfg!(target_os = "macos") { IconName::Command } else { IconName::Keyboard },
         groups: vec![
             Group {
                 description: Some(if crate::direct_screen() {
-                    "Click a shortcut, then press the new keys. Esc clears it, a click elsewhere keeps it."
+                    tr!("Click a shortcut, then press the new keys. Esc clears it, a click elsewhere keeps it.")
                 } else {
-                    "Click a shortcut, then press the new keys. The desktop may ask before it lets Kiri have them. Where it can't, add a shortcut in its keyboard settings that runs kiri --capture area."
+                    tr!("Click a shortcut, then press the new keys. The desktop may ask before it lets Kiri have them. Where it can't, add a shortcut in its keyboard settings that runs kiri --capture area.")
                 }),
                 ..group(None, keys)
             },
             #[cfg(not(target_os = "linux"))]
             group(
-                "System shortcuts",
-                std::iter::once(row(crate::platform_text("Screenshots in macOS", "Print Screen"), system).description(crate::platform_text(
-                    "Use ⇧⌘3 and ⇧⌘4 turns those off in macOS and gives them to Capture Screen and Capture Area.",
-                    "Use Print Screen stops it opening Snipping Tool and gives it to Capture Area, and Shift+PrtScn to Capture Screen.",
+                tr!("System shortcuts"),
+                std::iter::once(row(crate::platform_text(tr!("Screenshots in macOS"), tr!("Print Screen")), system).description(crate::platform_text(
+                    tr!("Use ⇧⌘3 and ⇧⌘4 turns those off in macOS and gives them to Capture Screen and Capture Area."),
+                    tr!("Use Print Screen stops it opening Snipping Tool and gives it to Capture Area, and Shift+PrtScn to Capture Screen."),
                 )))
                 .chain(snipping_row()),
             ),
@@ -676,13 +700,13 @@ pub const KEYBOARD_SETTINGS: Option<&str> =
 fn snipping_row() -> Option<Row> {
     let switch = Switch::new("snipping").checked(crate::mac::snipping_on_print_screen()).on_click(|v, window, cx| {
         if let Err(err) = crate::mac::set_snipping_on_print_screen(*v) {
-            crate::toast::show(format!("Couldn't change Print Screen: {err}"), cx);
+            crate::toast::show(tr!("Couldn't change Print Screen: {err}", err = err), cx);
         }
         refresh_system_shortcuts(cx);
         crate::rebind_hotkeys(cx);
         window.refresh();
     });
-    Some(row(crate::mac::SNIPPING_SWITCH, switch).description("Windows' “Use the Print screen key to open screen capture”. Off, Kiri can take Print Screen."))
+    Some(row(crate::mac::SNIPPING_SWITCH.get(), switch).description(tr!("Windows' “Use the Print screen key to open screen capture”. Off, Kiri can take Print Screen.")))
 }
 
 #[cfg(target_os = "macos")]
@@ -726,9 +750,9 @@ fn recorder(capture: Capture, window: &mut Window, cx: &mut App) -> AnyElement {
     let recording = focus.is_focused(window);
     let keys = settings::get(cx).hotkey(capture);
     let label = match &keys {
-        _ if recording => "Press keys…".to_string(),
+        _ if recording => tr!("Press keys…").to_string(),
         Some(keys) => pretty(keys),
-        None => "Record".to_string(),
+        None => tr!("Record").to_string(),
     };
     let theme = cx.theme();
     let group = SharedString::from(format!("hotkey-{}", capture as usize));
@@ -738,7 +762,7 @@ fn recorder(capture: Capture, window: &mut Window, cx: &mut App) -> AnyElement {
                 .icon(Icon::new(IconName::X))
                 .ghost()
                 .xsmall()
-                .tooltip("Clear")
+                .tooltip(tr!("Clear"))
                 .on_click(move |_, window, cx| {
                     settings::update(cx, |s| s.hotkeys.insert(capture, None));
                     // While a recorder has the global shortcuts off, its focus-out turns them back on.
@@ -802,11 +826,11 @@ fn recorder(capture: Capture, window: &mut Window, cx: &mut App) -> AnyElement {
                     parts.push(key);
                     let keys = parts.join("+");
                     if keys.parse::<HotKey>().is_err() {
-                        crate::toast::show(format!("{} can't be a global shortcut", pretty(&keys)), cx);
+                        crate::toast::show(tr!("{keys} can't be a global shortcut", keys = pretty(&keys)), cx);
                         return;
                     }
                     if !cx.all_bindings_for_input(std::slice::from_ref(k)).is_empty() {
-                        crate::toast::show(format!("{} is also a Kiri shortcut. The global one wins.", pretty(&keys)), cx);
+                        crate::toast::show(tr!("{keys} is also a Kiri shortcut. The global one wins.", keys = pretty(&keys)), cx);
                     }
                     settings::update(cx, |s| s.hotkeys.insert(capture, Some(keys)));
                     true
@@ -901,7 +925,7 @@ fn advanced(cx: &App) -> Page {
     let languages = crate::ocr::languages();
     let language = dropdown(
         "ocr-language",
-        std::iter::once(SharedString::from("Automatic")).chain(languages.iter().map(|(_, l)| SharedString::from(l.clone()))).collect(),
+        std::iter::once(SharedString::from(tr!("Automatic"))).chain(languages.iter().map(|(_, l)| SharedString::from(l.clone()))).collect(),
         Some(languages.iter().position(|(c, _)| *c == code).map_or(0, |i| i + 1)),
         |i, cx| {
             let code = i.checked_sub(1).and_then(|i| crate::ocr::languages().get(i)).map(|(c, _)| c.clone());
@@ -910,27 +934,27 @@ fn advanced(cx: &App) -> Page {
     );
     let file = h_flex()
         .gap_2()
-        .child(button("reveal", crate::os_text("Show in Finder", "Show in Explorer", "Show in Files"), |cx| {
+        .child(button("reveal", crate::os_text(tr!("Show in Finder"), tr!("Show in Explorer"), tr!("Show in Files")), |cx| {
             let path = settings::path();
             if !path.exists() {
                 settings::update(cx, |_| {});
             }
             cx.reveal_path(&path);
         }))
-        .child(button("export", "Export…", |cx| {
+        .child(button("export", tr!("Export…"), |cx| {
             let rx = cx.prompt_for_new_path(&crate::mac::desktop_dir(), Some("Kiri settings.json"));
             cx.spawn(async move |cx| {
                 if let Ok(Ok(Some(path))) = rx.await {
                     cx.update(|cx| {
                         if let Err(err) = settings::export(&path, cx) {
-                            crate::toast::show(format!("Couldn't export: {err}"), cx);
+                            crate::toast::show(tr!("Couldn't export: {err}", err = err), cx);
                         }
                     });
                 }
             })
             .detach();
         }))
-        .child(button("import", "Import…", |cx| {
+        .child(button("import", tr!("Import…"), |cx| {
             let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
             cx.spawn(async move |cx| {
                 if let Ok(Ok(Some(paths))) = rx.await
@@ -940,37 +964,38 @@ fn advanced(cx: &App) -> Page {
                         Ok(()) => {
                             crate::rebind_hotkeys(cx);
                             crate::apply_appearance(cx);
+                            crate::apply_language(cx);
                             crate::editor::apply_on_top(cx);
                         }
-                        Err(err) => crate::toast::show(format!("Couldn't import: {err}"), cx),
+                        Err(err) => crate::toast::show(tr!("Couldn't import: {err}", err = err), cx),
                     });
                 }
             })
             .detach();
         }));
     Page {
-        title: "Advanced",
+        title: tr!("Advanced"),
         icon: IconName::Wrench,
         groups: vec![
             group(
-                "Text recognition",
+                tr!("Text recognition"),
                 [
-                    row("Primary language", language),
-                    row("Remove line breaks", toggle("join-lines", |s| s.ocr_join_lines, |s, v| s.ocr_join_lines = v, cx)),
+                    row(tr!("Primary language"), language),
+                    row(tr!("Remove line breaks"), toggle("join-lines", |s| s.ocr_join_lines, |s, v| s.ocr_join_lines = v, cx)),
                 ],
             ),
             group(
-                "Automation",
+                tr!("Automation"),
                 [row(
-                    "Allow kiri --capture",
+                    tr!("Allow kiri --capture"),
                     toggle("automation", |s| s.automation, |s, v| s.automation = v, cx),
                 )
                 .description(crate::platform_text(
-                    "Lets scripts, Shortcuts, and launchers run captures, as in kiri --capture area.",
-                    "Lets scripts and launchers run captures, as in kiri --capture area.",
+                    tr!("Lets scripts, Shortcuts, and launchers run captures, as in kiri --capture area."),
+                    tr!("Lets scripts and launchers run captures, as in kiri --capture area."),
                 ))],
             ),
-            group("Settings file", [row("Your settings as JSON", file)]),
+            group(tr!("Settings file"), [row(tr!("Your settings as JSON"), file)]),
         ],
     }
 }
@@ -1060,7 +1085,7 @@ impl Render for SettingsWindow {
                     .pb_6()
                     .children(groups.into_iter().enumerate().map(|(i, (title, g))| card(i, title, g, &theme)))
                     .when(empty, |s| {
-                        s.child(div().pt_16().w_full().text_center().text_sm().text_color(theme.muted_foreground).child("No matching settings"))
+                        s.child(div().pt_16().w_full().text_center().text_sm().text_color(theme.muted_foreground).child(tr!("No matching settings")))
                     }),
             );
 
@@ -1142,8 +1167,8 @@ fn card(i: usize, title: Option<SharedString>, group: Group, theme: &gpui_kit::c
         .child(v_flex().px_3().rounded(px(12.)).bg(theme.group_box).children(rows))
 }
 
-const APPEARANCES: [(settings::Appearance, &str); 3] =
-    [(settings::Appearance::System, "System"), (settings::Appearance::Light, "Light"), (settings::Appearance::Dark, "Dark")];
+const APPEARANCES: [(settings::Appearance, Text); 3] =
+    [(settings::Appearance::System, Text("System")), (settings::Appearance::Light, Text("Light")), (settings::Appearance::Dark, Text("Dark"))];
 
 /// Options as small drawings `width` wide, each with its label underneath.
 fn pictures<T: Copy + PartialEq + 'static>(
@@ -1201,7 +1226,7 @@ pub fn appearance_picker(width: f32, cx: &App) -> AnyElement {
                 div().relative().w(px(width)).h(px(height)).child(half(false)).child(half(true)).into_any_element()
             }
         };
-        (appearance, label, drawing)
+        (appearance, label.get(), drawing)
     });
     pictures(options, settings::get(cx).appearance, width, |appearance, cx| {
         settings::update(cx, |s| s.appearance = appearance);
@@ -1240,10 +1265,10 @@ fn background_picker(cx: &App) -> AnyElement {
         }))
     }));
     let options = [
-        (WindowBackground::Transparent, "Transparent", tile().border_1().border_color(rgb(0xDCDCDC)).child(checks).child(window())),
-        (WindowBackground::Wallpaper, "Wallpaper", tile().bg(wallpaper()).child(window())),
-        (WindowBackground::Solid, "Solid color", tile().bg(rgb(now.window_background_color)).border_1().border_color(rgb(0xDCDCDC)).child(window())),
-        (WindowBackground::TrimShadow, "Trim shadow", tile().child(mini_window(w, h))),
+        (WindowBackground::Transparent, tr!("Transparent"), tile().border_1().border_color(rgb(0xDCDCDC)).child(checks).child(window())),
+        (WindowBackground::Wallpaper, tr!("Wallpaper"), tile().bg(wallpaper()).child(window())),
+        (WindowBackground::Solid, tr!("Solid color"), tile().bg(rgb(now.window_background_color)).border_1().border_color(rgb(0xDCDCDC)).child(window())),
+        (WindowBackground::TrimShadow, tr!("Trim shadow"), tile().child(mini_window(w, h))),
     ];
     pictures(options.map(|(v, l, d)| (v, l, d.into_any_element())), now.window_background, w, |v, cx| {
         settings::update(cx, |s| s.window_background = v)
@@ -1270,7 +1295,7 @@ fn preview_picker(cx: &App) -> AnyElement {
         .bg(rgb(0xFFFFFF))
         .shadow_md()
         .child(shot(18., 12.));
-    let options = [(Preview::Editor, "Editor", screen().child(editor)), (Preview::Thumbnail, "Thumbnail", screen().child(thumbnail))];
+    let options = [(Preview::Editor, tr!("Editor"), screen().child(editor)), (Preview::Thumbnail, tr!("Thumbnail"), screen().child(thumbnail))];
     pictures(options.map(|(v, l, d)| (v, l, d.into_any_element())), settings::get(cx).area_preview, w, |v, cx| {
         settings::update(cx, |s| s.area_preview = v)
     }, cx)

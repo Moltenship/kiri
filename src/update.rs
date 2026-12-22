@@ -10,6 +10,8 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::{App, Global};
 
+use crate::i18n::tr;
+
 /// Every release is published as Latest; the release list isn't sorted by version.
 const LATEST: &str = "https://api.github.com/repos/Moltenship/kiri/releases/latest";
 
@@ -46,10 +48,10 @@ enum Step {
 
 fn say(version: &str, step: Step, cx: &mut App) {
     let (text, fraction) = match step {
-        Step::Download(Some(f)) => (format!("Downloading Kiri {version}… {}%", (f * 100.) as u32), Some(f)),
-        Step::Download(None) => (format!("Downloading Kiri {version}…"), None),
-        Step::Check => ("Checking the download…".to_string(), None),
-        Step::Install => (format!("Installing Kiri {version}…"), None),
+        Step::Download(Some(f)) => (tr!("Downloading Kiri {version}… {n}%", version = version, n = (f * 100.) as u32), Some(f)),
+        Step::Download(None) => (tr!("Downloading Kiri {version}…", version = version), None),
+        Step::Check => (tr!("Checking the download…").to_string(), None),
+        Step::Install => (tr!("Installing Kiri {version}…", version = version), None),
     };
     crate::toast::progress(text, fraction, cx);
 }
@@ -92,11 +94,11 @@ pub fn check(manual: bool, cx: &mut App) {
                     cx.global_mut::<Update>().available = Some(release);
                     crate::refresh_tray(cx);
                     if manual {
-                        crate::toast::with_action(format!("Kiri {version} is available"), "Update", install, cx);
+                        crate::toast::with_action(tr!("Kiri {version} is available", version = version), tr!("Update"), install, cx);
                     }
                 }
-                Ok(None) if manual => crate::toast::show(format!("Kiri {} is the latest", env!("CARGO_PKG_VERSION")), cx),
-                Err(err) if manual => crate::toast::show(format!("Couldn't check for updates: {err}"), cx),
+                Ok(None) if manual => crate::toast::show(tr!("Kiri {version} is the latest", version = env!("CARGO_PKG_VERSION")), cx),
+                Err(err) if manual => crate::toast::show(tr!("Couldn't check for updates: {err}", err = err), cx),
                 Err(err) => eprintln!("kiri: update check failed: {err}"),
                 Ok(None) => {}
             }
@@ -136,7 +138,7 @@ pub fn install(cx: &mut App) {
             update.installing = false;
             if let Err(err) = done {
                 crate::refresh_tray(cx);
-                crate::toast::show(format!("Couldn't update: {err}"), cx);
+                crate::toast::show(tr!("Couldn't update: {err}", err = err), cx);
                 return;
             }
             sys::relaunch(&app);
@@ -235,6 +237,7 @@ mod sys {
     use std::process::Command;
 
     use super::run;
+    use crate::i18n::tr;
 
     pub const ASSET: &str = "Kiri.dmg";
     /// Only a build signed by Kiri's own Developer ID may replace the running app.
@@ -249,7 +252,7 @@ mod sys {
     }
 
     pub fn misplaced(app: &Path) -> Option<&'static str> {
-        app.to_string_lossy().contains("/AppTranslocation/").then_some("Move Kiri to Applications to get updates")
+        app.to_string_lossy().contains("/AppTranslocation/").then(|| tr!("Move Kiri to Applications to get updates"))
     }
 
     pub fn curl() -> Command {

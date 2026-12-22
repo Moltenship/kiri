@@ -5,6 +5,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::i18n::tr;
 use crate::update::run;
 
 pub const ASSET: &str = "Kiri-windows-x64.zip";
@@ -21,7 +22,7 @@ pub fn bundle() -> Option<PathBuf> {
 /// Explorer runs an exe inside a zip from a copy in the temp folder.
 pub fn misplaced(app: &Path) -> Option<&'static str> {
     let temp = std::env::temp_dir().canonicalize().ok()?;
-    app.canonicalize().ok()?.starts_with(temp).then_some("Extract Kiri from the zip to get updates")
+    app.canonicalize().ok()?.starts_with(temp).then(|| tr!("Extract Kiri from the zip to get updates"))
 }
 
 fn system(tool: &str) -> Command {

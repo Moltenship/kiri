@@ -6,43 +6,45 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
 use windows::core::{PCWSTR, w};
 
+use crate::i18n::{Text, tr};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemShortcut {
     pub name: String,
     /// The switch in Kiri's Hotkeys settings that frees it; Windows has none for the rest.
-    pub switch: Option<&'static str>,
+    pub switch: Option<Text>,
     /// As Kiri stores hotkeys; `*` stands for any letter or digit, `#` for any digit.
     keys: &'static str,
 }
 
 /// The ones a capture hotkey could plausibly land on. Windows reserves the rest of the Windows key's.
-const RESERVED: &[(&str, &str)] = &[
-    ("super+shift+s", "Snipping Tool"),
-    ("super+shift+r", "Snipping Tool recording"),
+const RESERVED: &[(&str, Text)] = &[
+    ("super+shift+s", Text("Snipping Tool")),
+    ("super+shift+r", Text("Snipping Tool recording")),
     // Alt+PrtScn isn't one: Windows copies the active window only while no app registered the key.
-    ("super+printscreen", "Save a screenshot to Pictures"),
-    ("alt+super+printscreen", "Game Bar screenshot"),
-    ("alt+super+r", "Game Bar recording"),
-    ("ctrl+shift+escape", "Task Manager"),
-    ("super+v", "Clipboard history"),
-    ("super+space", "Switch the input language"),
-    ("super+tab", "Task View"),
-    ("super+#", "Taskbar apps"),
-    ("shift+super+#", "Taskbar apps"),
-    ("ctrl+super+#", "Taskbar apps"),
-    ("alt+super+#", "Taskbar apps"),
-    ("super+*", "Windows key shortcuts"),
+    ("super+printscreen", Text("Save a screenshot to Pictures")),
+    ("alt+super+printscreen", Text("Game Bar screenshot")),
+    ("alt+super+r", Text("Game Bar recording")),
+    ("ctrl+shift+escape", Text("Task Manager")),
+    ("super+v", Text("Clipboard history")),
+    ("super+space", Text("Switch the input language")),
+    ("super+tab", Text("Task View")),
+    ("super+#", Text("Taskbar apps")),
+    ("shift+super+#", Text("Taskbar apps")),
+    ("ctrl+super+#", Text("Taskbar apps")),
+    ("alt+super+#", Text("Taskbar apps")),
+    ("super+*", Text("Windows key shortcuts")),
 ];
 
-pub const SNIPPING_SWITCH: &str = "Print Screen opens Snipping Tool";
+pub const SNIPPING_SWITCH: Text = Text("Print Screen opens Snipping Tool");
 
 pub fn system_shortcuts() -> Vec<SystemShortcut> {
     let snipping = snipping_on_print_screen().then(|| SystemShortcut {
-        name: "Snipping Tool".into(),
+        name: tr!("Snipping Tool").into(),
         switch: Some(SNIPPING_SWITCH),
         keys: "printscreen",
     });
-    let reserved = RESERVED.iter().map(|&(keys, name)| SystemShortcut { name: name.into(), switch: None, keys });
+    let reserved = RESERVED.iter().map(|&(keys, name)| SystemShortcut { name: name.get().into(), switch: None, keys });
     snipping.into_iter().chain(reserved).collect()
 }
 
@@ -200,7 +202,7 @@ mod tests {
     fn hotkeys_match_windows_shortcuts_whatever_the_modifier_order() {
         let all: Vec<SystemShortcut> = super::RESERVED
             .iter()
-            .map(|&(keys, name)| SystemShortcut { name: name.into(), switch: None, keys })
+            .map(|&(keys, name)| SystemShortcut { name: name.get().into(), switch: None, keys })
             .collect();
         let name = |keys| system_shortcut(&all, keys).map(|s| s.name.as_str());
         assert_eq!(name("shift+super+s"), Some("Snipping Tool"));

@@ -12,6 +12,7 @@ use gpui_kit::*;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 
 use crate::editor::DragFileOut;
+use crate::i18n::tr;
 use crate::mac;
 use crate::tiled::TiledImage;
 
@@ -41,7 +42,7 @@ const MAX_ZOOM: f32 = 8.;
 /// `doc` is the editor content the pin came from, so Edit gets the objects back.
 pub fn open(image: TiledImage, scale: f32, origin: Point<Pixels>, doc: Option<crate::editor::Document>, cx: &mut App) {
     if !crate::direct_screen() {
-        return crate::toast::show("Pins aren't available on Wayland", cx);
+        return crate::toast::show(tr!("Pins aren't available on Wayland"), cx);
     }
     let id = {
         let pins = cx.default_global::<Pins>();
@@ -217,17 +218,17 @@ impl Pin {
             })
             .into();
         let _ = menu.append_items(&[
-            &MenuItem::with_id(id("edit"), "Edit", true, None),
-            &MenuItem::with_id(id("copy"), "Copy", true, None),
+            &MenuItem::with_id(id("edit"), tr!("Edit"), true, None),
+            &MenuItem::with_id(id("copy"), tr!("Copy"), true, None),
             &PredefinedMenuItem::separator(),
             &zooms[0],
             &zooms[1],
             &zooms[2],
             &PredefinedMenuItem::separator(),
-            &CheckMenuItem::with_id(id("translucent"), "Semi-transparent", true, self.translucent, None),
-            &CheckMenuItem::with_id(id("through"), crate::platform_text("Click-through (hold ⌥ to reach it)", "Click-through (hold Alt to reach it)"), true, self.click_through, None),
+            &CheckMenuItem::with_id(id("translucent"), tr!("Semi-transparent"), true, self.translucent, None),
+            &CheckMenuItem::with_id(id("through"), crate::platform_text(tr!("Click-through (hold ⌥ to reach it)"), tr!("Click-through (hold Alt to reach it)")), true, self.click_through, None),
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id(id("close"), "Close", true, None),
+            &MenuItem::with_id(id("close"), tr!("Close"), true, None),
         ]);
         mac::show_context_menu(window, &menu, position.x.as_f32(), position.y.as_f32());
     }

@@ -5,6 +5,8 @@
     <key>CFBundleName</key><string>Kiri</string>
     <key>CFBundleDisplayName</key><string>Kiri</string>
     <key>CFBundleIdentifier</key><string>sh.kiri.Kiri</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string><string>ru</string></array>
     <key>CFBundleExecutable</key><string>kiri</string>
     <key>CFBundleIconFile</key><string>Kiri</string>
     <key>CFBundlePackageType</key><string>APPL</string>

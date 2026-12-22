@@ -7,6 +7,7 @@ mod backdrop;
 mod doc;
 mod editor;
 mod export;
+mod i18n;
 #[cfg(target_os = "macos")]
 mod mac;
 mod ocr;
@@ -54,6 +55,7 @@ use gpui_kit::*;
 use tray_icon::menu::{CheckMenuItem, IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
+use crate::i18n::tr;
 use crate::settings::Capture;
 use crate::tiled::TiledImage;
 
@@ -305,7 +307,7 @@ fn bind_portal_keys(wanted: Vec<(Capture, String)>, cx: &mut App) {
         if let Ok(why) = why.await {
             eprintln!("kiri: the desktop can't bind shortcuts: {why}");
             if !TOLD.swap(true, Ordering::Relaxed) {
-                cx.update(|cx| toast::show("This desktop doesn't let apps set shortcuts. Add them in its keyboard settings, as kiri --capture area", cx));
+                cx.update(|cx| toast::show(tr!("This desktop doesn't let apps set shortcuts. Add them in its keyboard settings, as kiri --capture area"), cx));
             }
         }
     })
@@ -325,15 +327,15 @@ pub fn rebind_hotkeys(cx: &mut App) {
     let failed: Vec<String> = reload_hotkeys(cx).iter().map(|keys| settings_window::pretty(keys)).collect();
     match &failed[..] {
         [] => {}
-        [one] => toast::show(format!("{one} is taken by another app"), cx),
-        all => toast::show(format!("{} are taken by other apps", all.join(", ")), cx),
+        [one] => toast::show(tr!("{keys} is taken by another app", keys = one), cx),
+        all => toast::show(tr!("{keys} are taken by other apps", keys = all.join(", ")), cx),
     }
     refresh_tray(cx);
 }
 
 pub fn set_launch_at_login(on: bool, cx: &mut App) {
     if let Err(err) = settings::set_launch_at_login(on) {
-        toast::show(format!("Couldn't change login item: {err}"), cx);
+        toast::show(tr!("Couldn't change login item: {err}", err = err), cx);
     }
     refresh_tray(cx);
 }
@@ -391,6 +393,7 @@ fn main() {
         cx.set_quit_mode(QuitMode::Explicit);
         let first_launch = !settings::path().exists();
         settings::load(cx);
+        i18n::apply(cx);
         apply_appearance(cx);
         editor::bind_keys(cx);
         pin::bind_keys(cx);
@@ -496,9 +499,9 @@ fn install_resident(tx: mpsc::UnboundedSender<Command>) -> Resident {
 fn tray_menu(s: &settings::Settings, available: Option<&str>, installing: bool) -> Menu {
     let update = match available {
         _ if settings::dev() => IconMenuItem::with_id("update", "Kiri Dev", false, None, None),
-        Some(version) if installing => IconMenuItem::with_id("update", format!("Updating to Kiri {version}…"), false, None, None),
-        Some(version) => IconMenuItem::with_id("update", format!("Update to Kiri {version}…"), true, Some(red_dot()), None),
-        None => IconMenuItem::with_id("update", "Check for Updates…", true, None, None),
+        Some(version) if installing => IconMenuItem::with_id("update", tr!("Updating to Kiri {version}…", version = version), false, None, None),
+        Some(version) => IconMenuItem::with_id("update", tr!("Update to Kiri {version}…", version = version), true, Some(red_dot()), None),
+        None => IconMenuItem::with_id("update", tr!("Check for Updates…"), true, None, None),
     };
     // Windows menus show the keys after a tab, written here as Settings writes them.
     let labeled = |c: Capture, label: String| match s.hotkey(c) {
@@ -506,20 +509,20 @@ fn tray_menu(s: &settings::Settings, available: Option<&str>, installing: bool) 
         keys => MenuItem::with_id(format!("{c:?}"), label, true, keys.and_then(|k| k.parse().ok())),
     };
     let item = |c: Capture| labeled(c, c.label().to_string());
-    let more = Submenu::new("More", true);
-    let _ = more.append(&labeled(Capture::Delayed, format!("Delayed Screenshot ({}s)", s.delay_seconds)));
-    let _ = more.append(&labeled(Capture::DelayedArea, format!("Delayed Area Capture ({}s)", s.delay_seconds)));
+    let more = Submenu::new(tr!("More"), true);
+    let _ = more.append(&labeled(Capture::Delayed, tr!("Delayed Screenshot ({n}s)", n = s.delay_seconds)));
+    let _ = more.append(&labeled(Capture::DelayedArea, tr!("Delayed Area Capture ({n}s)", n = s.delay_seconds)));
     // A Wayland session leaves out what needs Kiri's own selection or floating windows.
     for c in [Capture::RepeatArea, Capture::ActiveWindow, Capture::ScrollingUp].into_iter().filter(|c| c.available()) {
         let _ = more.append(&item(c));
     }
     let _ = more.append_items(&[
         &PredefinedMenuItem::separator(),
-        &MenuItem::with_id("open", "Open File…", true, None),
+        &MenuItem::with_id("open", tr!("Open File…"), true, None),
         &item(Capture::Clipboard),
     ]);
     if direct_screen() {
-        let _ = more.append(&MenuItem::with_id("pins", "Close All Pins", true, None));
+        let _ = more.append(&MenuItem::with_id("pins", tr!("Close All Pins"), true, None));
     }
     let menu = Menu::new();
     let _ = menu.append_items(&[&item(Capture::Reopen), &PredefinedMenuItem::separator(), &item(Capture::Area), &item(Capture::Fullscreen)]);
@@ -530,10 +533,10 @@ fn tray_menu(s: &settings::Settings, available: Option<&str>, installing: bool) 
         &item(Capture::Text),
         &more,
         &PredefinedMenuItem::separator(),
-        &CheckMenuItem::with_id("login", "Launch at Login", true, settings::launch_at_login(), None),
+        &CheckMenuItem::with_id("login", tr!("Launch at Login"), true, settings::launch_at_login(), None),
         &item(Capture::Settings),
         &update,
-        &MenuItem::with_id("quit", "Quit Kiri", true, None),
+        &MenuItem::with_id("quit", tr!("Quit Kiri"), true, None),
     ]);
     menu
 }
@@ -564,7 +567,7 @@ pub fn add_capture(editor: AnyWindowHandle, cx: &mut App) {
         return portal_shot(PortalShot::Area, Some(editor), cx);
     }
     if !mac::ensure_screen_access() {
-        toast::show("Kiri needs Screen Recording permission", cx);
+        toast::show(tr!("Kiri needs Screen Recording permission"), cx);
         return;
     }
     start_overlay(overlay::Mode::Area, Instant::now(), Some(editor), cx);
@@ -584,7 +587,7 @@ pub fn open_clipboard(cx: &mut App) {
     });
     match image {
         Some((image, scale)) => editor::open(image, scale, None, None, cx),
-        None => toast::show("No image on the clipboard", cx),
+        None => toast::show(tr!("No image on the clipboard"), cx),
     }
 }
 
@@ -600,8 +603,8 @@ fn handle(command: Command, cx: &mut App) {
             self::capture(capture, Instant::now(), cx)
         }
         Command::Automation(capture, then) => toast::with_action(
-            format!("An app asked for {}", capture.label().trim_end_matches('…')),
-            "Allow",
+            tr!("An app asked for {action}", action = capture.label().trim_end_matches('…')),
+            tr!("Allow"),
             move |cx| {
                 settings::update(cx, |s| s.automation = true);
                 cx.set_global(NextThen(then));
@@ -632,7 +635,7 @@ fn handle(command: Command, cx: &mut App) {
         }
         Command::Open(path) => match std::fs::read(&path).ok().and_then(|b| export::decode(&b)) {
             Some((image, scale)) => editor::open(image, scale, None, Some(path), cx),
-            None => toast::show("Couldn't open that image", cx),
+            None => toast::show(tr!("Couldn't open that image"), cx),
         },
         Command::CloseAllPins => pin::close_all(cx),
         Command::ToggleLaunchAtLogin => set_launch_at_login(!settings::launch_at_login(), cx),
@@ -654,11 +657,11 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
         _ => {}
     }
     if !capture.available() {
-        toast::show(format!("{} isn't available on Wayland", capture.label().trim_end_matches('…')), cx);
+        toast::show(tr!("{action} isn't available on Wayland", action = capture.label().trim_end_matches('…')), cx);
         return;
     }
     if !mac::ensure_screen_access() {
-        toast::show("Kiri needs Screen Recording permission", cx);
+        toast::show(tr!("Kiri needs Screen Recording permission"), cx);
         return;
     }
     match capture {
@@ -686,7 +689,7 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
                 })
                 .detach(),
             None => {
-                toast::show("No area to repeat yet. Select one now", cx);
+                toast::show(tr!("No area to repeat yet. Select one now"), cx);
                 select_area(at, cx);
             }
         },
@@ -717,7 +720,7 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
                 };
                 cx.update(|cx| match shot {
                     Some(shot) => deliver_shot(shot, cx),
-                    None => toast::show("No window to capture. Try Capture Screen instead", cx),
+                    None => toast::show(tr!("No window to capture. Try Capture Screen instead"), cx),
                 });
             })
             .detach();
@@ -812,7 +815,7 @@ fn portal_shot(shot: PortalShot, add_to: Option<AnyWindowHandle>, cx: &mut App) 
             let (w, h, bgra) = match image {
                 Ok(Some((w, h, bgra, _))) => (w, h, bgra),
                 Ok(None) => return,
-                Err(err) => return toast::show(format!("Couldn't take a screenshot: {err}"), cx),
+                Err(err) => return toast::show(tr!("Couldn't take a screenshot: {err}", err = err), cx),
             };
             if shot == PortalShot::Text {
                 return ocr::recognize_and_copy(bgra, w, h, cx);
@@ -857,7 +860,7 @@ fn fullscreen(cx: &mut App) {
         } else {
             let shots = futures::future::join_all(displays.into_iter().map(mac::capture_display)).await;
             let Some(shots) = shots.into_iter().collect::<Option<Vec<_>>>() else {
-                cx.update(|cx| toast::show("Couldn't capture every display", cx));
+                cx.update(|cx| toast::show(tr!("Couldn't capture every display"), cx));
                 return;
             };
             let placed = shots.into_iter().map(|s| (mac::display_origin(s.display), s)).collect();
@@ -952,6 +955,15 @@ pub fn apply_appearance(cx: &mut App) {
     for window in cx.windows() {
         let _ = window.update(cx, |_, window, _| mac::theme_window(window));
     }
+}
+
+/// Shows the language from the settings everywhere at once. Open windows retranslate as they redraw.
+pub fn apply_language(cx: &mut App) {
+    i18n::apply(cx);
+    settings_window::refresh_system_shortcuts(cx);
+    editor::apply_language(cx);
+    refresh_tray(cx);
+    cx.refresh_windows();
 }
 
 pub fn deliver_shot(shot: mac::Shot, cx: &mut App) {

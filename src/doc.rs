@@ -1,6 +1,8 @@
 //! The editable document: objects in image pixel space, and the primitives that
 //! both the screen painter and the exporter draw, so the two can't drift apart.
 
+use crate::i18n::{Text, tr};
+
 pub type P = (f32, f32);
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -120,35 +122,35 @@ impl Tool {
 
     pub fn name(self) -> &'static str {
         match self {
-            Tool::Select => "Select and crop",
-            Tool::Arrow => "Arrow",
-            Tool::Text => "Text",
-            Tool::Rect => "Rectangle",
-            Tool::Oval => "Oval",
-            Tool::Line => "Line",
-            Tool::Pen => "Pen",
-            Tool::Highlighter => "Highlighter",
-            Tool::Counter => "Counter",
-            Tool::Redact => "Blur and erase",
-            Tool::Spotlight => "Spotlight",
-            Tool::Magnifier => "Magnifier",
-            Tool::Image => "Image",
+            Tool::Select => tr!("Select and crop"),
+            Tool::Arrow => tr!("Arrow"),
+            Tool::Text => tr!("Text"),
+            Tool::Rect => tr!("Rectangle"),
+            Tool::Oval => tr!("Oval"),
+            Tool::Line => tr!("Line"),
+            Tool::Pen => tr!("Pen"),
+            Tool::Highlighter => tr!("Highlighter"),
+            Tool::Counter => tr!("Counter"),
+            Tool::Redact => tr!("Blur and erase"),
+            Tool::Spotlight => tr!("Spotlight"),
+            Tool::Magnifier => tr!("Magnifier"),
+            Tool::Image => tr!("Image"),
         }
     }
 
-    pub fn variants(self) -> &'static [&'static str] {
+    pub fn variants(self) -> &'static [Text] {
         match self {
-            Tool::Arrow => &["Block", "Bold", "Thin", "Double"],
-            Tool::Text => &["Label", "Plain"],
-            Tool::Rect => &["Sketch", "Outline", "Tinted", "Solid"],
-            Tool::Oval => &["Sketch", "Outline", "Tinted", "Solid"],
-            Tool::Line => &["Solid", "Dashed"],
-            Tool::Pen => &["Free", "Rectangle", "Oval"],
-            Tool::Redact => &["Pixelate", "Pixelate text", "Erase", "Erase text", "Black box"],
-            Tool::Spotlight => &["Rectangle", "Ellipse"],
-            Tool::Magnifier => &["Round", "Square"],
-            Tool::Image => &["Opaque", "See-through"],
-            Tool::Counter => &["Bubble", "Circle"],
+            Tool::Arrow => &[Text("Block"), Text("Bold"), Text("Thin"), Text("Double")],
+            Tool::Text => &[Text("Label"), Text("Plain")],
+            Tool::Rect => &[Text("Sketch"), Text("Outline"), Text("Tinted"), Text("Solid")],
+            Tool::Oval => &[Text("Sketch"), Text("Outline"), Text("Tinted"), Text("Solid")],
+            Tool::Line => &[Text("line|Solid"), Text("Dashed")],
+            Tool::Pen => &[Text("Free"), Text("Rectangle"), Text("Oval")],
+            Tool::Redact => &[Text("Pixelate"), Text("Pixelate text"), Text("Erase"), Text("Erase text"), Text("Black box")],
+            Tool::Spotlight => &[Text("Rectangle"), Text("Ellipse")],
+            Tool::Magnifier => &[Text("Round"), Text("Square")],
+            Tool::Image => &[Text("Opaque"), Text("See-through")],
+            Tool::Counter => &[Text("Bubble"), Text("Circle")],
             Tool::Select | Tool::Highlighter => &[],
         }
     }
