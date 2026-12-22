@@ -761,7 +761,7 @@ fn select_area(at: Instant, cx: &mut App) {
             .await;
         SELECTING.store(false, Ordering::SeqCst);
         if let Some((image, scale)) = shot {
-            cx.update(|cx| deliver(image, scale, Some(mac::display_under_cursor()), cx));
+            cx.update(|cx| deliver(image, scale, Some(mac::display_under_cursor()), None, cx));
         }
     })
     .detach();
@@ -828,7 +828,7 @@ fn portal_shot(shot: PortalShot, add_to: Option<AnyWindowHandle>, cx: &mut App) 
             let (image, scale) = (TiledImage::from_bgra(w, h, &bgra), scale.clamp(1., 4.));
             match add_to {
                 Some(editor) => editor::add_capture(editor, image, scale, cx),
-                None => deliver(image, scale, None, cx),
+                None => deliver(image, scale, None, None, cx),
             }
         });
     })
@@ -970,7 +970,7 @@ pub fn deliver_shot(shot: mac::Shot, cx: &mut App) {
     let image = TiledImage::from_bgra(shot.width, shot.height, &shot.bgra);
     let (scale, display) = (shot.scale, (shot.display != 0).then_some(shot.display));
     drop(shot.bgra);
-    deliver(image, scale, display, cx);
+    deliver(image, scale, display, None, cx);
 }
 
 /// `--then` for the automated capture in progress. Any other capture clears it, so one
@@ -982,8 +982,8 @@ impl Global for NextThen {}
 
 /// Where every capture ends: the after-capture settings, or `--then`, decide copy, save, and
 /// what opens. Encoding runs off the main thread; the editor opens at once, the thumbnail once
-/// the file exists.
-pub fn deliver(image: TiledImage, scale: f32, display: Option<u32>, cx: &mut App) {
+/// the file exists. `note` is a toast about the capture itself, shown in place of "Saved".
+pub fn deliver(image: TiledImage, scale: f32, display: Option<u32>, note: Option<&'static str>, cx: &mut App) {
     let s = settings::get(cx).clone();
     let mut then = cx.default_global::<NextThen>().0.take().unwrap_or_else(|| {
         let thumbnail = s.after_show && s.area_preview == settings::Preview::Thumbnail;
@@ -996,6 +996,9 @@ pub fn deliver(image: TiledImage, scale: f32, display: Option<u32>, cx: &mut App
     let thumbnail = then.thumbnail;
     if then.edit {
         editor::open(image.clone(), scale, display, None, cx);
+    }
+    if let Some(note) = note {
+        toast::show(note, cx);
     }
     if !(then.copy || then.save) {
         if thumbnail {
@@ -1022,7 +1025,7 @@ pub fn deliver(image: TiledImage, scale: f32, display: Option<u32>, cx: &mut App
             }
             if thumbnail {
                 preview::open(image, scale, display, saved, cx);
-            } else if let Some(path) = saved.filter(|_| !edit) {
+            } else if let Some(path) = saved.filter(|_| !edit && note.is_none()) {
                 toast::saved(path, cx);
             }
         });
