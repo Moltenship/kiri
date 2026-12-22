@@ -12,6 +12,8 @@ const MISS_PENALTY: usize = 16;
 /// wrong shift mismatches all over. So in up to `MAX_BANDS` bands, rows after the first cost this.
 const BAND_PENALTY: usize = 5;
 const MAX_BANDS: usize = 3;
+/// Matching rows a band may have inside it: text that changes color keeps some rows alike.
+const BAND_GAP: usize = 4;
 const VERIFIED_CANDIDATES: usize = 256;
 
 /// Means catch thin features such as text; samples tell apart rows of texture whose means are alike.
@@ -161,20 +163,21 @@ impl Stitcher {
 /// What the mismatched rows cost, or `None` once they outweigh the rest.
 fn penalty(rows: impl ExactSizeIterator<Item = bool>) -> Option<usize> {
     let budget = rows.len();
-    let (mut misses, mut bands, mut penalty, mut in_band) = (0, 0, 0, false);
-    for matched in rows {
-        if !matched {
-            misses += 1;
-            bands += usize::from(!in_band);
-            penalty = match bands {
-                ..=MAX_BANDS => MISS_PENALTY * bands + BAND_PENALTY * (misses - bands),
-                _ => MISS_PENALTY * misses,
-            };
-            if penalty > budget {
-                return None;
-            }
+    let (mut misses, mut bands, mut penalty, mut last) = (0, 0, 0, None);
+    for (y, matched) in rows.enumerate() {
+        if matched {
+            continue;
         }
-        in_band = !matched;
+        misses += 1;
+        bands += usize::from(last.is_none_or(|last| y - last > BAND_GAP + 1));
+        last = Some(y);
+        penalty = match bands {
+            ..=MAX_BANDS => MISS_PENALTY * bands + BAND_PENALTY * (misses - bands),
+            _ => MISS_PENALTY * misses,
+        };
+        if penalty > budget {
+            return None;
+        }
     }
     Some(penalty)
 }
@@ -553,6 +556,21 @@ mod tests {
                     assert_eq!(stitcher.push(to), Step::Appended { rows: step as u32 }, "height {h}, seed {seed}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn hovered_text_and_a_pill() {
+        let (h, step) = (500, 166);
+        for seed in 1..20 {
+            let page = dense_page(W, 3000, seed);
+            let (from, mut to) = (frame(&page, W, h, 90), frame(&page, W, h, 90 + step));
+            to = lit(to, W, 238..262);
+            for y in [99, 101, 104] {
+                to = lit(to, W, y..y + 1);
+            }
+            let mut stitcher = Stitcher::new(&from, W as u32, h as u32, u32::MAX);
+            assert_eq!(stitcher.push(&to), Step::Appended { rows: step as u32 }, "seed {seed}");
         }
     }
 
