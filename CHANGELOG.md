@@ -2,15 +2,20 @@
 
 All notable changes to Kiri. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-22
 
 ### Added
+- Kiri speaks Simplified Chinese and Russian. It follows the system language until you pick one on first launch or in Settings → General → Language. The translations are machine-made, so corrections are welcome.
 - `kiri --capture area --once` takes a capture without keeping Kiri in the tray: it quits when you close the editor or thumbnail. Made for shortcuts bound in a window manager or a launcher.
 
+### Changed
+- Windows: Recognize Text finds the text's language among those installed in Windows. It read only the first one, so Russian text came out as garbage on an English system. When it finds no text, it names the languages Windows can read.
+- Scrolling capture ends about a second after the page stops moving, so pages that react slowly to scrolling are captured whole.
+
 ### Fixed
-- Saving after a capture creates the save folder when it is missing, such as a Linux home without a Desktop, and says so when it can't save. The capture was lost without a word.
-- Scrolling capture no longer stops partway down a page when a link lights up under the pointer or a header sticks to the top on the first scroll, and waits for pages that react slowly to scrolling.
+- Scrolling capture no longer stops partway down a page when a link lights up under the pointer or a header sticks to the top on the first scroll.
 - When scrolling capture stops early, the message that says why stays on screen instead of giving way to "Saved".
+- Saving after a capture creates the save folder when it is missing, such as a Linux home without a Desktop, and says so when it can't save. The capture was lost without a word.
 
 ## [0.3.2] - 2026-12-22
 
