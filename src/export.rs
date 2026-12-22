@@ -327,6 +327,10 @@ pub fn save_capture(image: &TiledImage, scale: f32, path: PathBuf, format: SaveF
     let pixmap = bgra_pixmap(image.width, image.height, image.read(image.full())).ok_or(std::io::ErrorKind::InvalidInput)?;
     let (bytes, ext) = for_save(&pixmap, scale, format);
     let path = path.with_extension(ext);
+    // Not every Linux setup has a Desktop folder.
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     std::fs::write(&path, bytes)?;
     crate::mac::mark_screenshot(&path);
     Ok(path)
@@ -515,6 +519,16 @@ mod tests {
             assert!(same(&pixmap(alpha, true), SaveFormat::Png));
             assert!(same(&pixmap(alpha, true), SaveFormat::WebP));
         }
+    }
+
+    #[test]
+    fn saving_a_capture_creates_its_folder() {
+        let home = std::env::temp_dir().join(format!("kiri-save-{}", std::process::id()));
+        let image = TiledImage::from_bgra(2, 2, &[255; 16]);
+        let saved = save_capture(&image, 1., home.join("Desktop/shot"), SaveFormat::Png);
+        assert_eq!(saved.unwrap(), home.join("Desktop/shot.png"));
+        assert!(home.join("Desktop/shot.png").exists());
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

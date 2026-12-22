@@ -154,6 +154,8 @@ pub fn copy_text(text: &str) {
     clipboard::copy_text(text);
 }
 
+pub use clipboard::held as holds_clipboard;
+
 pub fn adopt_full_screen_item(_title: &str) {}
 
 /// The clipboard's image as premultiplied BGRA plus its pixels per logical unit.
