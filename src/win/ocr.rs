@@ -40,10 +40,9 @@ pub fn languages() -> &'static [(String, String)] {
     })
 }
 
-/// The recognizers to read with, each with whether its script is Latin: the one picked, or every
-/// installed one, the user's first language first.
-fn engines(languages: &[String]) -> Vec<(bool, OcrEngine)> {
-    let create = |language: &Language| Some((language.Script().ok()? == "Latn", OcrEngine::TryCreateFromLanguage(language).ok()?));
+/// The recognizers to read with: the one picked, or every installed one, the user's first language first.
+fn engines(languages: &[String]) -> Vec<OcrEngine> {
+    let create = |language: &Language| OcrEngine::TryCreateFromLanguage(language).ok();
     if let Some(engine) = languages.first().and_then(|code| create(&Language::CreateLanguage(&HSTRING::from(code)).ok()?)) {
         return vec![engine];
     }
@@ -94,9 +93,9 @@ fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<V
     let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&writer.DetachBuffer().map_err(fail)?, BitmapPixelFormat::Bgra8, w as i32, h as i32)
         .map_err(fail)?;
     let k = k as f32 / up as f32;
-    let running = engines.iter().map(|(_, engine)| engine.RecognizeAsync(&bitmap)).collect::<Result<Vec<_>, _>>().map_err(fail)?;
+    let running = engines.iter().map(|engine| engine.RecognizeAsync(&bitmap)).collect::<Result<Vec<_>, _>>().map_err(fail)?;
     let mut read = running.into_iter().map(|run| boxes(&run.join().map_err(fail)?, k)).collect::<Result<Vec<_>, _>>()?;
-    let texts: Vec<_> = engines.iter().zip(&read).map(|((latin, _), lines)| (*latin, lines.iter().map(|(_, line)| line.as_str()).collect::<String>())).collect();
+    let texts: Vec<_> = read.iter().map(|lines| lines.iter().map(|(_, line)| line.as_str()).collect::<Vec<_>>().join("\n")).collect();
     Ok(read.swap_remove(crate::ocr::best(&texts)))
 }
 
