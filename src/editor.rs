@@ -23,6 +23,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::doc::{self, Ctx, Handle, HIGHLIGHTS, Object, P, PALETTE, Part, Prim, R, Shape, Style, Tool};
+use crate::i18n::tr;
 use crate::paint::{self, View};
 use crate::text_edit::{self as te, TextEdit};
 use crate::tiled::{PxRect, TiledImage};
@@ -121,9 +122,9 @@ fn quit(cx: &mut App) {
             let answer = w.update(cx, |_, window, cx| {
                 window.prompt(
                     PromptLevel::Info,
-                    "Quit Kiri?",
-                    Some("Hotkeys and the menu bar icon stop working until you open Kiri again. Closing the window keeps them. You can change this in Settings › General."),
-                    &["Quit", "Close Window"],
+                    tr!("Quit Kiri?"),
+                    Some(tr!("Hotkeys and the menu bar icon stop working until you open Kiri again. Closing the window keeps them. You can change this in Settings › General.")),
+                    &[tr!("Quit"), tr!("Close Window")],
                     cx,
                 )
             });
@@ -258,50 +259,50 @@ fn app_menus() -> Vec<Menu> {
     // letter must be unavailable while typing (see `render`), or their items would eat it.
     vec![
         Menu::new("Kiri").items([
-            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::action(tr!("Settings…"), OpenSettings),
             MenuItem::separator(),
-            MenuItem::action("Quit Kiri", Quit),
+            MenuItem::action(tr!("Quit Kiri"), Quit),
         ]),
-        Menu::new("File").items(
-            [MenuItem::action("Copy Image", CopyImage), MenuItem::action("Save Image", Save), MenuItem::action("Save Image As…", SaveAs)]
+        Menu::new(tr!("menu|File")).items(
+            [MenuItem::action(tr!("Copy Image"), CopyImage), MenuItem::action(tr!("Save Image"), Save), MenuItem::action(tr!("Save Image As…"), SaveAs)]
                 .into_iter()
-                .chain(crate::direct_screen().then(|| MenuItem::action("Pin to Screen", Pin)))
+                .chain(crate::direct_screen().then(|| MenuItem::action(tr!("Pin to Screen"), Pin)))
                 // Linux has no print dialog for GPUI to show.
-                .chain((!cfg!(target_os = "linux")).then(|| MenuItem::action("Print…", Print)))
+                .chain((!cfg!(target_os = "linux")).then(|| MenuItem::action(tr!("Print…"), Print)))
                 .chain([
                     MenuItem::separator(),
-                    MenuItem::action("Open File…", OpenFile),
-                    MenuItem::action("Open From Clipboard", OpenClipboard),
+                    MenuItem::action(tr!("Open File…"), OpenFile),
+                    MenuItem::action(tr!("Open From Clipboard"), OpenClipboard),
                     MenuItem::separator(),
-                    MenuItem::action("Close", Close),
-                    MenuItem::action("Close All", CloseAll),
+                    MenuItem::action(tr!("Close"), Close),
+                    MenuItem::action(tr!("Close All"), CloseAll),
                 ]),
         ),
-        Menu::new("Edit").items([
-            MenuItem::action("Undo", Undo),
-            MenuItem::action("Redo", Redo),
-            MenuItem::action("Paste", Paste),
+        Menu::new(tr!("menu|Edit")).items([
+            MenuItem::action(tr!("Undo"), Undo),
+            MenuItem::action(tr!("Redo"), Redo),
+            MenuItem::action(tr!("Paste"), Paste),
             MenuItem::separator(),
-            MenuItem::action("Recognize Text or QR", RecognizeText),
-            MenuItem::action("Reset Crop", ResetCrop),
-            MenuItem::action("Rasterize Annotations", Rasterize),
+            MenuItem::action(tr!("Recognize Text or QR"), RecognizeText),
+            MenuItem::action(tr!("Reset Crop"), ResetCrop),
+            MenuItem::action(tr!("Rasterize Annotations"), Rasterize),
             MenuItem::separator(),
-            MenuItem::action("Rotate Clockwise", RotateClockwise),
-            MenuItem::action("Rotate Counterclockwise", RotateCounterclockwise),
+            MenuItem::action(tr!("Rotate Clockwise"), RotateClockwise),
+            MenuItem::action(tr!("Rotate Counterclockwise"), RotateCounterclockwise),
         ]),
-        Menu::new("Draw").items(TOOLS.into_iter().map(|tool| MenuItem::action(tool.name(), SetTool(tool))).chain([MenuItem::action("Backdrop", ToggleBackdrop), MenuItem::action("Add Capture", AddCapture)])),
-        Menu::new("Zoom").items([
-            MenuItem::action("Zoom In", ZoomIn),
-            MenuItem::action("Zoom Out", ZoomOut),
+        Menu::new(tr!("menu|Draw")).items(TOOLS.into_iter().map(|tool| MenuItem::action(tool.name(), SetTool(tool))).chain([MenuItem::action(tr!("Backdrop"), ToggleBackdrop), MenuItem::action(tr!("Add Capture"), AddCapture)])),
+        Menu::new(tr!("Zoom")).items([
+            MenuItem::action(tr!("Zoom In"), ZoomIn),
+            MenuItem::action(tr!("Zoom Out"), ZoomOut),
             MenuItem::separator(),
-            MenuItem::action("Zoom to Fit", ZoomFit),
-            MenuItem::action("Zoom to 100%", ZoomActual),
+            MenuItem::action(tr!("Zoom to Fit"), ZoomFit),
+            MenuItem::action(tr!("Zoom to 100%"), ZoomActual),
             MenuItem::separator(),
-            MenuItem::action("Zoom to Selection", ZoomSelection),
-            MenuItem::action("Selection Top Left", SelectionTopLeft),
-            MenuItem::action("Selection Bottom Right", SelectionBottomRight),
+            MenuItem::action(tr!("Zoom to Selection"), ZoomSelection),
+            MenuItem::action(tr!("Selection Top Left"), SelectionTopLeft),
+            MenuItem::action(tr!("Selection Bottom Right"), SelectionBottomRight),
             MenuItem::separator(),
-            MenuItem::action(crate::platform_text("Enter Full Screen", "Full Screen"), EnterFullScreen),
+            MenuItem::action(crate::platform_text(tr!("Enter Full Screen"), tr!("Full Screen")), EnterFullScreen),
         ]),
     ]
 }
@@ -337,7 +338,7 @@ fn closed_dir() -> PathBuf {
 
 pub fn reopen_last(cx: &mut App) {
     let Some(last) = cx.default_global::<RecentlyClosed>().0.pop() else {
-        crate::toast::show("No screenshot to reopen yet", cx);
+        crate::toast::show(tr!("No screenshot to reopen yet"), cx);
         return;
     };
     let image = std::fs::read(&last.png).ok().and_then(|png| export::decode(&png));
@@ -408,11 +409,22 @@ fn remember_closed(editor: &Editor, cx: &mut App) {
     .detach();
 }
 
+fn set_menus(cx: &mut App) {
+    cx.set_menus(app_menus());
+    mac::adopt_full_screen_item(tr!("Enter Full Screen"));
+}
+
+/// The menu bar in the new language, when an editor shows one.
+pub fn apply_language(cx: &mut App) {
+    if cx.default_global::<OpenEditors>().0 > 0 {
+        set_menus(cx);
+    }
+}
+
 /// Activating comes last: macOS leaves the menu bar to the previous app when one that is already active turns regular.
 fn become_regular_app(cx: &mut App) {
     cx.set_activation_policy(ActivationPolicy::Regular);
-    cx.set_menus(app_menus());
-    mac::adopt_full_screen_item("Enter Full Screen");
+    set_menus(cx);
     cx.activate(true);
 }
 
@@ -1149,15 +1161,15 @@ impl Editor {
                 export::encode_gif(&frames, 1000).and_then(|gif| std::fs::write(&path, gif).map_err(|e| e.to_string()))
             }
         });
-        self.show_toast("Saving GIF…", None, cx);
+        self.show_toast(tr!("Saving GIF…"), None, cx);
         cx.spawn(async move |this, cx| {
             let result = write.await;
             let _ = this.update(cx, |this, cx| match result {
                 Ok(()) => {
                     let folder = path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-                    this.toast_done(format!("Saved GIF to {}", folder.unwrap_or_default()), Some(ToastAction::Reveal(path)), cx);
+                    this.toast_done(tr!("Saved GIF to {folder}", folder = folder.unwrap_or_default()), Some(ToastAction::Reveal(path)), cx);
                 }
-                Err(err) => this.show_toast(format!("Couldn't save the GIF: {err}"), None, cx),
+                Err(err) => this.show_toast(tr!("Couldn't save the GIF: {err}", err = err), None, cx),
             });
         })
         .detach();
@@ -1180,7 +1192,7 @@ impl Editor {
                 let result = write.await;
                 cx.update(|cx| match result {
                     Ok(path) => crate::toast::saved(path, cx),
-                    Err(err) => crate::toast::show(format!("Couldn't save: {err}"), cx),
+                    Err(err) => crate::toast::show(tr!("Couldn't save: {err}", err = err), cx),
                 });
             })
             .detach();
@@ -1257,10 +1269,10 @@ impl Editor {
                         .unwrap_or_default();
                     this.saved_to = Some(path.clone());
                     if settings::get(cx).confirmations {
-                        this.toast_done(format!("Saved to {folder}"), Some(ToastAction::Reveal(path)), cx);
+                        this.toast_done(tr!("Saved to {folder}", folder = folder), Some(ToastAction::Reveal(path)), cx);
                     }
                 }
-                Err(err) => this.show_toast(format!("Couldn't save: {err}"), None, cx),
+                Err(err) => this.show_toast(tr!("Couldn't save: {err}", err = err), None, cx),
             });
         })
         .detach();
@@ -2066,7 +2078,7 @@ impl Editor {
             self.edit_doc(|this| Rc::make_mut(&mut this.objects).retain(|o| o.id != id));
             self.set_tool(Tool::Select, window, cx);
             if doc::counters_have_gap(&self.objects) {
-                self.show_toast("Counters have a gap", Some(ToastAction::Renumber), cx);
+                self.show_toast(tr!("Counters have a gap"), Some(ToastAction::Renumber), cx);
             }
         }
     }
@@ -2106,7 +2118,7 @@ impl Editor {
     fn paste_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match mac::clipboard_image(cx) {
             Some((w, h, bgra, ppp)) => self.insert_image(w, h, bgra, ppp, None, window, cx),
-            None => self.show_toast("The clipboard has no image", None, cx),
+            None => self.show_toast(tr!("The clipboard has no image"), None, cx),
         }
     }
 
@@ -2117,7 +2129,7 @@ impl Editor {
         }
         let image = paths.paths().iter().find_map(|p| std::fs::read(p).ok().and_then(|b| export::decode_bgra(&b)));
         let Some((w, h, bgra, ppp)) = image else {
-            return self.show_toast("Couldn't open that image", None, cx);
+            return self.show_toast(tr!("Couldn't open that image"), None, cx);
         };
         let at = self.view().to_image(window.mouse_position());
         self.insert_image(w, h, bgra, ppp, Some(at), window, cx);
@@ -2271,14 +2283,14 @@ impl Editor {
         };
         if let Some(c) = color {
             let text = settings::get(cx).color_format.format(c);
-            self.copy_text(text.clone(), format!("Copied {text}"), cx);
+            self.copy_text(text.clone(), tr!("Copied {color}", color = text), cx);
         }
     }
 
     fn copy_average_color(&mut self, cx: &mut Context<Self>) {
         if let Some(c) = self.selection_px().and_then(|r| pixels::average_color(&self.image, r)) {
             let text = settings::get(cx).color_format.format(c);
-            self.copy_text(text.clone(), format!("Copied average {text}"), cx);
+            self.copy_text(text.clone(), tr!("Copied average {color}", color = text), cx);
         }
     }
 
@@ -2773,14 +2785,14 @@ impl Editor {
                 .gap(px(2.))
                 .rounded(theme.radius_lg)
                 .bg(theme.muted)
-                .child(icon_button("s-crop", IconName::Crop, "Crop to selection", Box::new(Confirm)))
-                .child(icon_button("s-auto", IconName::ScanLine, "Autoadjust to content", Box::new(Autoadjust)))
-                .child(icon_button("s-grow", IconName::Maximize2, "Grow selection", Box::new(GrowSelection)))
-                .child(icon_button("s-shrink", IconName::Minimize2, "Shrink selection", Box::new(ShrinkSelection)))
-                .child(icon_button("s-ocr", IconName::ScanText, "Recognize text or QR", Box::new(RecognizeText)))
-                .child(icon_button("s-imprint", IconName::Ruler, "Imprint selection size", Box::new(ImprintSize)))
-                .child(icon_button("s-erase", IconName::Eraser, "Erase", Box::new(Delete)))
-                .child(icon_button("s-cancel", IconName::X, "Cancel selection", Box::new(Cancel)))
+                .child(icon_button("s-crop", IconName::Crop, tr!("Crop to selection"), Box::new(Confirm)))
+                .child(icon_button("s-auto", IconName::ScanLine, tr!("Autoadjust to content"), Box::new(Autoadjust)))
+                .child(icon_button("s-grow", IconName::Maximize2, tr!("Grow selection"), Box::new(GrowSelection)))
+                .child(icon_button("s-shrink", IconName::Minimize2, tr!("Shrink selection"), Box::new(ShrinkSelection)))
+                .child(icon_button("s-ocr", IconName::ScanText, tr!("Recognize text or QR"), Box::new(RecognizeText)))
+                .child(icon_button("s-imprint", IconName::Ruler, tr!("Imprint selection size"), Box::new(ImprintSize)))
+                .child(icon_button("s-erase", IconName::Eraser, tr!("Erase"), Box::new(Delete)))
+                .child(icon_button("s-cancel", IconName::X, tr!("Cancel selection"), Box::new(Cancel)))
         } else {
             let shown = self.shown_tools.get();
             let hidden = TOOLS[shown..].contains(&self.tool);
@@ -2813,7 +2825,7 @@ impl Editor {
                         .small()
                         .when(hidden, |b| b.custom(active_tool(cx)))
                         .selected(hidden)
-                        .tooltip("More")
+                        .tooltip(tr!("More"))
                         .dropdown_menu(move |menu, _, _| {
                             let tail = &TOOLS[shown..];
                             tail.iter()
@@ -2827,8 +2839,8 @@ impl Editor {
                                     ))
                                 })
                                 .when(!tail.is_empty(), |menu| menu.separator())
-                                .menu("Add Capture", Box::new(AddCapture))
-                                .menu("Paste Image", Box::new(Paste))
+                                .menu(tr!("Add Capture"), Box::new(AddCapture))
+                                .menu(tr!("Paste Image"), Box::new(Paste))
                         })
                 }));
             // Shrinks and clips the group when the bar is too narrow, so its width still says what fits.
@@ -2842,7 +2854,7 @@ impl Editor {
 
         let zoom_pct = (self.view().k * self.scale * 100.).round();
         let area = self.selection.unwrap_or_else(|| self.outer());
-        let size_caption = if self.selection.is_some() { "Selection size" } else { "Image size" };
+        let size_caption = if self.selection.is_some() { tr!("Selection size") } else { tr!("Image size") };
         let size_text = self.size_label(area);
         let hover = self.cursor.and_then(|p| self.pixel_at(p));
         let contrast = self.selection_px().and_then(|r| match self.contrast.get() {
@@ -2880,9 +2892,9 @@ impl Editor {
             .border_b_1()
             .border_color(theme.title_bar_border)
             .when(!cfg!(target_os = "macos"), |bar| bar.child(self.menu_button()))
-            .child(icon_button("copy", IconName::Copy, "Copy and close", Box::new(CopyAndClose)))
-            .child(icon_button("save", IconName::Download, "Save", Box::new(Save)))
-            .when(crate::direct_screen(), |bar| bar.child(icon_button("pin", IconName::Pin, "Pin to screen", Box::new(Pin))))
+            .child(icon_button("copy", IconName::Copy, tr!("Copy and close"), Box::new(CopyAndClose)))
+            .child(icon_button("save", IconName::Download, tr!("Save"), Box::new(Save)))
+            .when(crate::direct_screen(), |bar| bar.child(icon_button("pin", IconName::Pin, tr!("Pin to screen"), Box::new(Pin))))
             .when(DRAGS_OUT, |bar| bar.child(
                 div()
                     .id("drag-out")
@@ -2894,7 +2906,7 @@ impl Editor {
                     .cursor_grab()
                     .hover(|s| s.bg(cx.theme().secondary_hover))
                     .child(Icon::new(IconName::GripVertical).small().text_color(theme.muted_foreground))
-                    .tooltip(|window, cx| Tooltip::new("Drag the image into another app").build(window, cx))
+                    .tooltip(|window, cx| Tooltip::new(tr!("Drag the image into another app")).build(window, cx))
                     .drag_file_out(cx.weak_entity(), Self::png),
             ))
             .child(divider())
@@ -2906,7 +2918,7 @@ impl Editor {
                     .ghost()
                     .small()
                     .selected(self.backdrop.is_some())
-                    .tooltip_with_action("Backdrop", &ToggleBackdrop, Some("Editor"))
+                    .tooltip_with_action(tr!("Backdrop"), &ToggleBackdrop, Some("Editor"))
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_backdrop_panel(w, cx))),
             )
             .child(
@@ -2915,7 +2927,7 @@ impl Editor {
                     .ghost()
                     .small()
                     .disabled(self.undo.is_empty() && self.pending.is_none())
-                    .tooltip_with_action("Undo", &Undo, Some("Editor"))
+                    .tooltip_with_action(tr!("Undo"), &Undo, Some("Editor"))
                     .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
             )
             .child(
@@ -2924,7 +2936,7 @@ impl Editor {
                     .ghost()
                     .small()
                     .disabled(self.redo.is_empty())
-                    .tooltip_with_action("Redo", &Redo, Some("Editor"))
+                    .tooltip_with_action(tr!("Redo"), &Redo, Some("Editor"))
                     .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
             )
             .child(
@@ -2955,19 +2967,19 @@ impl Editor {
                         let grade = match ratio {
                             r if r >= 7. => "AAA",
                             r if r >= 4.5 => "AA",
-                            r if r >= 3. => "AA Large",
-                            _ => "Fail",
+                            r if r >= 3. => tr!("AA Large"),
+                            _ => tr!("Fail"),
                         };
                         d.child(
                             h_flex()
                                 .id("contrast")
                                 .gap_2()
                                 .tooltip(|window, cx| {
-                                    Tooltip::new("WCAG 2 contrast of the two main colors in the selection. 4.5 is enough for text, 3 for large text and UI.")
+                                    Tooltip::new(tr!("WCAG 2 contrast of the two main colors in the selection. 4.5 is enough for text, 3 for large text and UI."))
                                         .build(window, cx)
                                 })
                                 .child(h_flex().child(swatch(a)).child(swatch(b).ml(px(-5.))))
-                                .child(stat(format!("{ratio:.2} {grade}"), "Contrast")),
+                                .child(stat(format!("{ratio:.2} {grade}"), tr!("Contrast"))),
                         )
                     })
                     .child(
@@ -2978,7 +2990,7 @@ impl Editor {
                                     .ghost()
                                     .child(h_flex().gap_2().child(swatch(hover.unwrap_or(0x808080))).child(stat(
                                         hover.map_or("—".to_string(), |c| format!("#{c:06X}")),
-                                        "Tab to copy",
+                                        tr!("Tab to copy"),
                                     ))),
                             )
                             .content(|_, _, cx| {
@@ -3008,8 +3020,8 @@ impl Editor {
                                             .text_xs()
                                             .text_color(muted)
                                             .child(crate::platform_text(
-                                                "Tab copies the pixel color, ⇧Tab the text color nearby, C the average of a selection.",
-                                                "Tab copies the pixel color, Shift+Tab the text color nearby, C the average of a selection.",
+                                                tr!("Tab copies the pixel color, ⇧Tab the text color nearby, C the average of a selection."),
+                                                tr!("Tab copies the pixel color, Shift+Tab the text color nearby, C the average of a selection."),
                                             )),
                                     )
                             }),
@@ -3032,7 +3044,7 @@ impl Editor {
                     .child(
                         Button::new("zoom")
                             .ghost()
-                            .child(stat(format!("{zoom_pct}%"), "Zoom"))
+                            .child(stat(format!("{zoom_pct}%"), tr!("Zoom")))
                             .on_click(cx.listener(|this, _, _, cx| this.fit_all(cx))),
                     ),
             );
@@ -3046,7 +3058,7 @@ impl Editor {
     /// Windows and Linux have no menu bar, so the macOS menus open from a button.
     fn menu_button(&self) -> impl IntoElement + use<> {
         let focus = self.focus.clone();
-        Button::new("menu").icon(Icon::new(IconName::Menu)).ghost().small().tooltip("Menu").dropdown_menu(move |menu, window, cx| {
+        Button::new("menu").icon(Icon::new(IconName::Menu)).ghost().small().tooltip(tr!("Menu")).dropdown_menu(move |menu, window, cx| {
             let names: Vec<_> = app_menus().into_iter().map(|m| m.name).collect();
             names.into_iter().enumerate().fold(menu.action_context(focus.clone()), |menu, (i, name)| {
                 let focus = focus.clone();
@@ -3078,8 +3090,8 @@ impl Editor {
         let variants = tool.variants().iter().enumerate().map(|(i, name)| {
             let button = Button::new(("variant", i)).ghost();
             match variant_icon(tool, i) {
-                Some(icon) => button.icon(Icon::empty().path(format!("variants/{icon}.svg"))).small().tooltip(*name),
-                None => button.label(*name).xsmall(),
+                Some(icon) => button.icon(Icon::empty().path(format!("variants/{icon}.svg"))).small().tooltip(name.get()),
+                None => button.label(name.get()).xsmall(),
             }
                 .selected(style.variant as usize == i)
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -3095,7 +3107,7 @@ impl Editor {
             .icon(if collapsed { IconName::ChevronLeft } else { IconName::ChevronRight })
             .ghost()
             .xsmall()
-            .tooltip(if collapsed { "Show style" } else { "Hide style" })
+            .tooltip(if collapsed { tr!("Show style") } else { tr!("Hide style") })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.props_collapsed = !this.props_collapsed;
                 cx.notify();
@@ -3152,7 +3164,7 @@ impl Editor {
                             .label("GIF")
                             .ghost()
                             .xsmall()
-                            .tooltip("Save a GIF that flips between this image and what's under it")
+                            .tooltip(tr!("Save a GIF that flips between this image and what's under it"))
                             .on_click(cx.listener(move |this, _, _, cx| this.save_gif(id, cx))),
                     )
                 }),
@@ -3404,7 +3416,7 @@ impl Editor {
                     .whitespace_nowrap()
                     .text_color(hsla(0., 0., 1., 0.95))
                     .child(div().px(px(5.)).py(px(1.)).rounded(px(4.)).bg(hsla(0., 0., 0.2, 0.75)).child(label))
-                    .child("Hit Enter to crop")
+                    .child(tr!("Hit Enter to crop"))
             }))
             .children(self.render_props(cx))
             .children(self.toast.clone().map(|(text, action, done)| {
@@ -3424,8 +3436,8 @@ impl Editor {
                         .child(text)
                         .when_some(action, |d, action| {
                             let label = match action {
-                                ToastAction::Reveal(_) => crate::os_text("Show in Finder", "Show in Explorer", "Show in Files"),
-                                ToastAction::Renumber => "Renumber",
+                                ToastAction::Reveal(_) => crate::os_text(tr!("Show in Finder"), tr!("Show in Explorer"), tr!("Show in Files")),
+                                ToastAction::Renumber => tr!("Renumber"),
                             };
                             d.cursor_pointer()
                                 .child(div().text_xs().text_color(cx.theme().muted_foreground).child(label))
@@ -3595,21 +3607,21 @@ fn active_tool(cx: &App) -> ButtonCustomVariant {
 fn ruler_hint() -> impl IntoElement {
     Popover::new("ruler-hint")
         .anchor(Anchor::TopLeft)
-        .trigger(Button::new("ruler").icon(Icon::new(IconName::Ruler)).ghost().small().tooltip("Ruler"))
+        .trigger(Button::new("ruler").icon(Icon::new(IconName::Ruler)).ghost().small().tooltip(tr!("Ruler")))
         .content(|_, _, cx| {
             let popover = cx.entity();
             v_flex()
                 .w(px(260.))
                 .gap_3()
-                .child(div().text_sm().font_medium().child("Use the keyboard"))
+                .child(div().text_sm().font_medium().child(tr!("Use the keyboard")))
                 .child(div().text_sm().child(
-                    "Hold 1 or 2, or an arrow key, and move the mouse over what you want to measure. Click to keep the measurement.",
+                    tr!("Hold 1 or 2, or an arrow key, and move the mouse over what you want to measure. Click to keep the measurement."),
                 ))
                 .child(
                     Button::new("got-it")
                         .primary()
                         .small()
-                        .label("Got it")
+                        .label(tr!("Got it"))
                         .on_click(move |_, window, cx| popover.update(cx, |p, cx| p.dismiss(window, cx))),
                 )
         })
@@ -3647,19 +3659,19 @@ fn size_popover(editor: &Entity<Editor>, cx: &mut Context<PopoverState>) -> AnyE
         .child(
             h_flex()
                 .justify_between()
-                .child(div().text_sm().font_medium().child("Show size in points"))
+                .child(div().text_sm().font_medium().child(tr!("Show size in points")))
                 .child(Switch::new("points").checked(!unit_px).on_click({
                     let editor = editor.clone();
                     move |_, _, cx| editor.update(cx, |this, cx| this.toggle_unit(cx))
                 })),
         )
-        .child(div().text_xs().text_color(muted).child(crate::platform_text("A point is two pixels on a Retina display. P switches.", "A point is one pixel at 100% scale. P switches.")))
+        .child(div().text_xs().text_color(muted).child(crate::platform_text(tr!("A point is two pixels on a Retina display. P switches."), tr!("A point is one pixel at 100% scale. P switches."))))
         .child(div().h(px(1.)).my_1().bg(border))
         .child(
             h_flex()
                 .gap_2()
-                .child(div().text_sm().font_medium().child("Resize image"))
-                .child(div().text_xs().text_color(muted).child("merges annotations")),
+                .child(div().text_sm().font_medium().child(tr!("Resize image")))
+                .child(div().text_xs().text_color(muted).child(tr!("merges annotations"))),
         )
         .child(h_flex().gap_1().children(RESIZE_PRESETS.iter().enumerate().map(|(i, &(label, k))| {
             let editor = editor.clone();
@@ -3683,7 +3695,7 @@ fn size_popover(editor: &Entity<Editor>, cx: &mut Context<PopoverState>) -> AnyE
                     Button::new("resize")
                         .primary()
                         .small()
-                        .label("Resize")
+                        .label(tr!("Resize"))
                         .disabled(fields.is_none_or(|f| f == (w, h)))
                         .on_click({
                             let editor = editor.clone();

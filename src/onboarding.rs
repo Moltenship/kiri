@@ -7,6 +7,7 @@ use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::i18n::tr;
 use crate::settings;
 use crate::settings_window::SYSTEM_KEYS;
 
@@ -20,7 +21,7 @@ pub fn open(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(600.), px(500.)), cx))),
         titlebar: Some(TitlebarOptions {
-            title: Some("Welcome to Kiri".into()),
+            title: Some(tr!("Welcome to Kiri").into()),
             appears_transparent: true,
             traffic_light_position: Some(point(px(16.), px(16.))),
         }),
@@ -65,7 +66,7 @@ impl Onboarding {
         crate::settings_window::set_capture_keys((screen, area), cx);
         if let Some(fix) = [screen, area].into_iter().find_map(|keys| crate::settings_window::system_conflict(keys, cx)) {
             match crate::settings_window::KEYBOARD_SETTINGS {
-                Some(url) => crate::toast::with_action(fix, "Open", move |cx| cx.open_url(url), cx),
+                Some(url) => crate::toast::with_action(fix, tr!("Open"), move |cx| cx.open_url(url), cx),
                 None => crate::toast::show(fix, cx),
             }
         }
@@ -81,11 +82,11 @@ impl Onboarding {
                 .text_sm()
                 .text_color(theme.muted_foreground)
                 .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Check).small().text_color(theme.success))
-                .child("Allowed")
+                .child(tr!("Allowed"))
                 .into_any_element()
         } else {
             Button::new("allow")
-                .label("Allow…")
+                .label(tr!("Allow…"))
                 .small()
                 .outline()
                 .on_click(|_, _, cx| {
@@ -97,38 +98,51 @@ impl Onboarding {
         };
         v_flex()
             .items_center()
-            .child(img(self.icon.clone()).size(px(112.)))
-            .child(div().mt_3().text_2xl().font_semibold().child("Welcome to Kiri"))
+            .child(img(self.icon.clone()).size(px(96.)))
+            .child(div().mt_3().text_2xl().font_semibold().child(tr!("Welcome to Kiri")))
             .child(
                 div()
                     .mt_2()
-                    .max_w(px(380.))
+                    .max_w(px(440.))
                     .text_center()
                     .text_color(theme.muted_foreground)
                     .child(crate::os_text(
-                        "Kiri lives in the menu bar. Press a shortcut to capture, then mark it up, copy it, or pin it.",
-                        "Kiri lives in the tray, by the clock. Press a shortcut to capture, then mark it up, copy it, or pin it.",
-                        "Kiri lives in the tray. Press a shortcut to capture, then mark it up, copy it, or save it.",
+                        tr!("Kiri lives in the menu bar. Press a shortcut to capture, then mark it up, copy it, or pin it."),
+                        tr!("Kiri lives in the tray, by the clock. Press a shortcut to capture, then mark it up, copy it, or pin it."),
+                        tr!("Kiri lives in the tray. Press a shortcut to capture, then mark it up, copy it, or save it."),
                     )),
             )
-            // Windows asks no permission to capture.
-            .when(cfg!(target_os = "macos"), |d| d.child(
-                h_flex()
+            .child(
+                v_flex()
                     .mt_8()
                     .w(px(440.))
                     .px_4()
-                    .py_3()
-                    .gap_4()
                     .rounded(px(12.))
                     .bg(theme.group_box)
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .child(div().text_sm().child("Screen Recording"))
-                            .child(div().text_xs().text_color(theme.muted_foreground).child("Kiri needs it to capture. Nothing leaves your Mac.")),
+                        h_flex()
+                            .py_2()
+                            .justify_between()
+                            .child(div().text_sm().child(tr!("Language")))
+                            .child(crate::settings_window::language_picker(cx)),
                     )
-                    .child(permission),
-            ))
+                    // Windows asks no permission to capture.
+                    .when(cfg!(target_os = "macos"), |d| d.child(
+                        h_flex()
+                            .py_3()
+                            .gap_4()
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().text_sm().child(tr!("Screen Recording")))
+                                    .child(div().text_xs().text_color(theme.muted_foreground).child(tr!("Kiri needs it to capture. Nothing leaves your Mac."))),
+                            )
+                            .child(div().flex_none().child(permission)),
+                    )),
+            )
             .into_any_element()
     }
 
@@ -161,13 +175,13 @@ impl Onboarding {
         };
         v_flex()
             .items_center()
-            .child(div().text_xl().font_semibold().child("Choose the capture shortcuts"))
+            .child(div().text_xl().font_semibold().child(tr!("Choose the capture shortcuts")))
             .child(
                 div()
                     .mt_2()
                     .text_center()
                     .text_color(theme.muted_foreground)
-                    .child("Every action can have its own in Settings › Hotkeys."),
+                    .child(tr!("Every action can have its own in Settings › Hotkeys.")),
             )
             .child(
                 h_flex()
@@ -178,23 +192,23 @@ impl Onboarding {
                     .child(option(
                         "beside",
                         false,
-                        crate::os_text("Next to macOS", "Next to Snipping Tool", "Next to the desktop's"),
+                        crate::os_text(tr!("Next to macOS"), tr!("Next to Snipping Tool"), tr!("Next to the desktop's")),
                         keys(BESIDE),
                         crate::os_text(
-                            "The macOS screenshot shortcuts stay as they are.",
-                            "Print Screen and Win+Shift+S keep opening Snipping Tool.",
-                            "Print Screen keeps opening the desktop's screenshot tool.",
+                            tr!("The macOS screenshot shortcuts stay as they are."),
+                            tr!("Print Screen and Win+Shift+S keep opening Snipping Tool."),
+                            tr!("Print Screen keeps opening the desktop's screenshot tool."),
                         ),
                     ))
                     // Linux desktops have no switch Kiri can turn for their screenshot keys.
                     .when(!cfg!(target_os = "linux"), |d| d.child(option(
                         "instead",
                         true,
-                        crate::platform_text("Instead of macOS", "Instead of Snipping Tool"),
+                        crate::platform_text(tr!("Instead of macOS"), tr!("Instead of Snipping Tool")),
                         keys(SYSTEM_KEYS),
                         crate::platform_text(
-                            "Turns off ⇧⌘3 and ⇧⌘4 in macOS, so they open Kiri. ⇧⌘5 stays.",
-                            "Turns off Snipping Tool on Print Screen, so it opens Kiri. Win+Shift+S stays.",
+                            tr!("Turns off ⇧⌘3 and ⇧⌘4 in macOS, so they open Kiri. ⇧⌘5 stays."),
+                            tr!("Turns off Snipping Tool on Print Screen, so it opens Kiri. Win+Shift+S stays."),
                         ),
                     ))),
             )
@@ -205,8 +219,8 @@ impl Onboarding {
         let theme = cx.theme().clone();
         v_flex()
             .items_center()
-            .child(div().text_xl().font_semibold().child("Make it yours"))
-            .child(div().mt_2().text_color(theme.muted_foreground).child("Settings › General changes these later."))
+            .child(div().text_xl().font_semibold().child(tr!("Make it yours")))
+            .child(div().mt_2().text_color(theme.muted_foreground).child(tr!("Settings › General changes these later.")))
             .child(div().mt_8().child(crate::settings_window::appearance_picker(136., cx)))
             .child(
                 h_flex()
@@ -217,7 +231,7 @@ impl Onboarding {
                     .rounded(px(12.))
                     .bg(theme.group_box)
                     .justify_between()
-                    .child(div().text_sm().child("Launch at login"))
+                    .child(div().text_sm().child(tr!("Launch at login")))
                     .child(crate::settings_window::login_switch()),
             )
             .into_any_element()
@@ -226,7 +240,7 @@ impl Onboarding {
 
 fn keys((screen, area): (&str, &str)) -> [(String, &'static str); 2] {
     let pretty = crate::settings_window::pretty;
-    [(pretty(area), "Capture Area"), (pretty(screen), "Capture Screen")]
+    [(pretty(area), tr!("Capture Area")), (pretty(screen), tr!("Capture Screen"))]
 }
 
 fn keycap(keys: String, theme: &gpui_kit::component::Theme) -> impl IntoElement {
@@ -266,12 +280,12 @@ impl Render for Onboarding {
                 h_flex()
                     .gap_2()
                     .when(self.step > 0, |s| {
-                        s.child(Button::new("back").label("Back").ghost().on_click(cx.listener(|this, _, _, cx| {
+                        s.child(Button::new("back").label(tr!("Back")).ghost().on_click(cx.listener(|this, _, _, cx| {
                             this.step -= 1;
                             cx.notify();
                         })))
                     })
-                    .child(Button::new("next").label(if last { "Done" } else { "Continue" }).primary().on_click(cx.listener(
+                    .child(Button::new("next").label(if last { tr!("Done") } else { tr!("Continue") }).primary().on_click(cx.listener(
                         move |this, _, window, cx| {
                             if last {
                                 this.finish(window, cx);

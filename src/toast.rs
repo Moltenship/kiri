@@ -9,6 +9,7 @@ use gpui_kit::component::{ActiveTheme, Icon, Sizable, StyledExt, h_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::i18n::tr;
 use crate::mac;
 
 struct Current(Option<(AnyWindowHandle, Entity<Toast>)>);
@@ -39,8 +40,8 @@ pub fn saved(path: PathBuf, cx: &mut App) {
         return;
     }
     let folder = path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-    let text = folder.map_or("Saved".into(), |f| format!("Saved to {f}"));
-    done(text, Some(("Show", Rc::new(move |cx: &mut App| cx.reveal_path(&path)))), cx);
+    let text = folder.map_or(tr!("Saved").into(), |f| tr!("Saved to {folder}", folder = f));
+    done(text, Some((tr!("Show"), Rc::new(move |cx: &mut App| cx.reveal_path(&path)))), cx);
 }
 
 pub type Action = (&'static str, Rc<dyn Fn(&mut App)>);

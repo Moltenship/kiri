@@ -5,6 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::i18n::tr;
 use crate::update::run;
 
 pub const ASSET: &str = "Kiri-linux-x64.tar.gz";
@@ -23,10 +24,10 @@ pub fn misplaced(app: &Path) -> Option<&'static str> {
     use std::os::unix::ffi::OsStrExt;
     let temp = std::env::temp_dir().canonicalize().ok()?;
     if app.canonicalize().ok()?.starts_with(temp) {
-        return Some("Extract Kiri from the archive to get updates");
+        return Some(tr!("Extract Kiri from the archive to get updates"));
     }
     let dir = std::ffi::CString::new(app.as_os_str().as_bytes()).ok()?;
-    (unsafe { libc::access(dir.as_ptr(), libc::W_OK) } != 0).then_some("Move Kiri to a folder you own to get updates")
+    (unsafe { libc::access(dir.as_ptr(), libc::W_OK) } != 0).then(|| tr!("Move Kiri to a folder you own to get updates"))
 }
 
 pub fn curl() -> Command {

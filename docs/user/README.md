@@ -2,7 +2,9 @@
 
 Kiri lives in the menu bar, or the tray on Windows and Linux. Every capture is in its menu, and Settings → Hotkeys gives any of them a shortcut.
 
-The first launch walks through Screen Recording access, the capture shortcuts, and the look. Settings → General changes the appearance later: System, Light, or Dark.
+The first launch walks through the language, Screen Recording access, the capture shortcuts, and the look. Settings → General changes the appearance later: System, Light, or Dark.
+
+Kiri speaks English, Simplified Chinese, and Russian. It follows the system language, or English when it doesn't have yours, until you pick one on first launch or in Settings → General → Language.
 
 ## Capturing
 

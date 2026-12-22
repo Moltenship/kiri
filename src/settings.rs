@@ -8,6 +8,7 @@ use gpui_kit::{App, Global};
 use serde::{Deserialize, Serialize};
 
 use crate::doc::{Style, Tool};
+use crate::i18n::{Language, Text, tr};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, PartialOrd, Ord)]
 pub enum Capture {
@@ -68,19 +69,19 @@ impl Capture {
 
     pub fn label(self) -> &'static str {
         match self {
-            Capture::Area => "Capture Area",
-            Capture::Fullscreen => "Capture Screen",
-            Capture::Delayed => "Delayed Screenshot",
-            Capture::DelayedArea => "Delayed Area Capture",
-            Capture::RepeatArea => "Repeat Area Capture",
-            Capture::Window => "Capture Window",
-            Capture::ActiveWindow => "Capture Active Window",
-            Capture::Scrolling => "Scrolling Capture",
-            Capture::ScrollingUp => "Scrolling Capture (Up)",
-            Capture::Text => "Recognize Text or QR",
-            Capture::Reopen => "Reopen Last Screenshot",
-            Capture::Clipboard => "Load From Clipboard",
-            Capture::Settings => "Settings…",
+            Capture::Area => tr!("Capture Area"),
+            Capture::Fullscreen => tr!("Capture Screen"),
+            Capture::Delayed => tr!("Delayed Screenshot"),
+            Capture::DelayedArea => tr!("Delayed Area Capture"),
+            Capture::RepeatArea => tr!("Repeat Area Capture"),
+            Capture::Window => tr!("Capture Window"),
+            Capture::ActiveWindow => tr!("Capture Active Window"),
+            Capture::Scrolling => tr!("Scrolling Capture"),
+            Capture::ScrollingUp => tr!("Scrolling Capture (Up)"),
+            Capture::Text => tr!("Recognize Text or QR"),
+            Capture::Reopen => tr!("Reopen Last Screenshot"),
+            Capture::Clipboard => tr!("Load From Clipboard"),
+            Capture::Settings => tr!("Settings…"),
         }
     }
 
@@ -226,20 +227,20 @@ fn oklch(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
 pub const FILE_NAME: &str = "Kiri %Y-%m-%d at %H.%M.%S";
 
 /// The strftime fields the file-name builder offers by name. libc and chrono both fill them in.
-pub const NAME_FIELDS: &[(&str, &str)] = &[
-    ("%Y", "Year"),
-    ("%y", "Short year"),
-    ("%m", "Month"),
-    ("%B", "Month name"),
-    ("%b", "Short month"),
-    ("%d", "Day"),
-    ("%A", "Weekday"),
-    ("%a", "Short weekday"),
-    ("%H", "Hour"),
-    ("%I", "Hour 12"),
-    ("%p", "AM/PM"),
-    ("%M", "Minute"),
-    ("%S", "Second"),
+pub const NAME_FIELDS: &[(&str, Text)] = &[
+    ("%Y", Text("Year")),
+    ("%y", Text("Short year")),
+    ("%m", Text("Month")),
+    ("%B", Text("Month name")),
+    ("%b", Text("Short month")),
+    ("%d", Text("Day")),
+    ("%A", Text("Weekday")),
+    ("%a", Text("Short weekday")),
+    ("%H", Text("Hour")),
+    ("%I", Text("Hour 12")),
+    ("%p", Text("AM/PM")),
+    ("%M", Text("Minute")),
+    ("%S", Text("Second")),
 ];
 
 /// Where `NAME_FIELDS` sit in a template: byte ranges, each with its field's index.
@@ -333,6 +334,8 @@ pub struct Settings {
     pub automation: bool,
     pub auto_update: bool,
     pub appearance: Appearance,
+    /// `None` follows the system.
+    pub language: Option<Language>,
     pub hotkeys: BTreeMap<Capture, Option<String>>,
     pub styles: BTreeMap<Tool, Style>,
     pub backdrop: Option<crate::backdrop::Backdrop>,
@@ -372,6 +375,7 @@ impl Default for Settings {
             automation: false,
             auto_update: true,
             appearance: Appearance::System,
+            language: None,
             area_selection: AreaSelection::System,
             freeze_screen: false,
             fullscreen_all_displays: false,

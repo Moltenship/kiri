@@ -7,6 +7,7 @@ use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
 use windows::core::HSTRING;
 
+use crate::i18n::tr;
 use crate::ocr::Recognized;
 
 type Box4 = (f32, f32, f32, f32);
@@ -41,9 +42,9 @@ pub fn languages() -> &'static [(String, String)] {
 
 /// Lines top to bottom with their boxes. An empty `languages` reads in the user's languages.
 fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<Vec<(Box4, String)>, String> {
-    let fail = |e: windows::core::Error| format!("Recognition failed: {}", e.message());
+    let fail = |e: windows::core::Error| tr!("Recognition failed: {err}", err = e.message());
     if width == 0 || height == 0 || bgra.len() != (width * height * 4) as usize {
-        return Err("Invalid image".into());
+        return Err(tr!("Invalid image").into());
     }
     let chosen = languages
         .first()
@@ -51,7 +52,7 @@ fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<V
     let engine = match chosen {
         Some(engine) => engine,
         None => OcrEngine::TryCreateFromUserProfileLanguages()
-            .map_err(|_| "Add a language with text recognition in Windows Settings".to_string())?,
+            .map_err(|_| tr!("Add a language with text recognition in Windows Settings").to_string())?,
     };
     // Text touching the edge goes unread, so the image gets a margin in its corner color.
     // Larger images are read at a whole fraction of their size.
@@ -64,7 +65,7 @@ fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<V
     let (bgra, width, height) = match up {
         1 => (bgra, width, height),
         _ => {
-            let image = image::RgbaImage::from_raw(width, height, bgra.to_vec()).ok_or("Invalid image")?;
+            let image = image::RgbaImage::from_raw(width, height, bgra.to_vec()).ok_or(tr!("Invalid image"))?;
             enlarged = image::imageops::resize(&image, width * up, height * up, image::imageops::FilterType::CatmullRom).into_raw();
             (&enlarged[..], width * up, height * up)
         }

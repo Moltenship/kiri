@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui_kit::{App, Window, WindowAppearance};
 
+use crate::i18n::tr;
+
 mod clipboard;
 pub mod portal;
 mod text;
@@ -259,8 +261,9 @@ pub fn install_menu_entry() {
 fn desktop_entry(exe: &Path, login: bool) -> String {
     let exec = quote_exec(&exe.to_string_lossy());
     let name = if crate::settings::dev() { "Kiri Dev" } else { "Kiri" };
+    let comment = tr!("Screenshots and annotation");
     let mut out = format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nComment=Screenshots and annotation\nExec={exec}\nIcon={APP_ID}\nTerminal=false\nCategories=Graphics;Utility;\nStartupNotify=false\n"
+        "[Desktop Entry]\nType=Application\nName={name}\nComment={comment}\nExec={exec}\nIcon={APP_ID}\nTerminal=false\nCategories=Graphics;Utility;\nStartupNotify=false\n"
     );
     if login {
         out.push_str("NoDisplay=true\nX-GNOME-Autostart-enabled=true\n");
@@ -268,7 +271,7 @@ fn desktop_entry(exe: &Path, login: bool) -> String {
     }
     out.push_str("Actions=area;screen;settings;\n");
     for (id, label, args) in
-        [("area", "Capture Area", " --capture area"), ("screen", "Capture Screen", " --capture fullscreen"), ("settings", "Settings", "")]
+        [("area", tr!("Capture Area"), " --capture area"), ("screen", tr!("Capture Screen"), " --capture fullscreen"), ("settings", tr!("Settings"), "")]
     {
         out.push_str(&format!("\n[Desktop Action {id}]\nName={label}\nExec={exec}{args}\n"));
     }

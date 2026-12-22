@@ -16,6 +16,7 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::i18n::tr;
 use crate::mac::{self, Shot};
 use crate::tiled::{PxRect, TiledImage};
 use crate::window_capture::WindowInfo;
@@ -99,7 +100,7 @@ pub fn last_area(cx: &App) -> Option<(u32, (f32, f32, f32, f32))> {
 pub fn start(screens: Vec<(u32, Option<Shot>)>, mode: Mode, targets: Vec<WindowInfo>, hotkey_at: Instant, add_to: Option<AnyWindowHandle>, cx: &mut App) {
     close_all(cx);
     if mode == Mode::Window && targets.is_empty() {
-        crate::toast::show("No windows to capture. Try Capture Screen instead", cx);
+        crate::toast::show(tr!("No windows to capture. Try Capture Screen instead"), cx);
         return;
     }
     let first_paint = Rc::new(Cell::new(Some(hotkey_at)));
@@ -415,7 +416,7 @@ impl Overlay {
                         let settle = if cfg!(target_os = "macos") { 40 } else { 120 };
                         cx.background_executor().timer(Duration::from_millis(settle)).await;
                         let Some(shot) = mac::capture_area(display, global).await else {
-                            return cx.update(|cx| crate::toast::show("Couldn't capture the screen", cx));
+                            return cx.update(|cx| crate::toast::show(tr!("Couldn't capture the screen"), cx));
                         };
                         cx.update(|cx| finish_area(mode, global, shot, add_to, cx));
                     })
@@ -435,7 +436,7 @@ impl Overlay {
                 let shot = crate::window_capture::capture(id, background, color).await;
                 cx.update(|cx| match shot {
                     Some(shot) => hand_over(shot, add_to, cx),
-                    None => crate::toast::show("Couldn't capture that window", cx),
+                    None => crate::toast::show(tr!("Couldn't capture that window"), cx),
                 });
             })
             .detach();
@@ -500,10 +501,10 @@ impl Render for Overlay {
         });
         let label = label.filter(|_| !blank).map(|(c, text)| (place(c), text));
         let hint = match self.mode {
-            Mode::Text => Some("Select text or a QR code"),
-            Mode::Scroll { .. } if crate::settings::get(cx).scroll_manual => Some("Select the area, then scroll it slowly · Esc stops"),
-            Mode::Scroll { .. } => Some("Select the area to scroll · Hands off the mouse until it stops · Esc stops"),
-            Mode::Window => Some("Click a window · Tab for the one behind · Space for an area"),
+            Mode::Text => Some(tr!("Select text or a QR code")),
+            Mode::Scroll { .. } if crate::settings::get(cx).scroll_manual => Some(tr!("Select the area, then scroll it slowly · Esc stops")),
+            Mode::Scroll { .. } => Some(tr!("Select the area to scroll · Hands off the mouse until it stops · Esc stops")),
+            Mode::Window => Some(tr!("Click a window · Tab for the one behind · Space for an area")),
             Mode::Area => None,
         }
         .filter(|_| !blank);

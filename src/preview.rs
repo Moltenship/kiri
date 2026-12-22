@@ -10,6 +10,7 @@ use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::*;
 
 use crate::editor::DragFileOut;
+use crate::i18n::tr;
 use crate::tiled::{PxRect, TiledImage};
 use crate::{export, mac, settings};
 
@@ -146,7 +147,7 @@ impl Preview {
             let result = write.await;
             cx.update(|cx| match result {
                 Ok(path) => crate::toast::saved(path, cx),
-                Err(err) => crate::toast::show(format!("Couldn't save: {err}"), cx),
+                Err(err) => crate::toast::show(tr!("Couldn't save: {err}", err = err), cx),
             });
         })
         .detach();
@@ -179,7 +180,7 @@ impl Render for Preview {
         let theme = cx.theme();
         let thumb = self.thumb.clone();
         let (iw, ih) = (self.image.width as f32, self.image.height as f32);
-        let action = |id: &'static str, icon: IconName, tip: &'static str| {
+        let action = |id: &'static str, icon: IconName, tip: String| {
             Button::new(id).icon(Icon::new(icon)).ghost().small().tooltip(tip)
         };
         v_flex()
@@ -234,23 +235,23 @@ impl Render for Preview {
                     .child(
                         h_flex()
                             .gap(px(2.))
-                            .child(action("copy", IconName::Copy, crate::platform_text("Copy (⌘C)", "Copy (Ctrl+C)")).on_click(
+                            .child(action("copy", IconName::Copy, tr!("Copy ({keys})", keys = crate::platform_text("⌘C", "Ctrl+C"))).on_click(
                                 cx.listener(|this, _, w, cx| this.copy_and_close(w, cx)),
                             ))
-                            .child(action("save", IconName::Download, crate::platform_text("Save (⌘S)", "Save (Ctrl+S)")).on_click(
+                            .child(action("save", IconName::Download, tr!("Save ({keys})", keys = crate::platform_text("⌘S", "Ctrl+S"))).on_click(
                                 cx.listener(|this, _, w, cx| this.save(w, cx)),
                             ))
-                            .child(action("edit", IconName::Pencil, crate::platform_text("Edit (↩)", "Edit (Enter)")).on_click(
+                            .child(action("edit", IconName::Pencil, tr!("Edit ({keys})", keys = crate::platform_text("↩", "Enter"))).on_click(
                                 cx.listener(|this, _, w, cx| this.edit(w, cx)),
                             ))
-                            .child(action("ocr", IconName::ScanText, crate::platform_text("Recognize text (⌘O)", "Recognize text (Ctrl+O)")).on_click(
+                            .child(action("ocr", IconName::ScanText, tr!("Recognize text ({keys})", keys = crate::platform_text("⌘O", "Ctrl+O"))).on_click(
                                 cx.listener(|this, _, w, cx| this.recognize(w, cx)),
                             ))
-                            .child(action("pin", IconName::Pin, crate::platform_text("Pin (⌘P)", "Pin (Ctrl+P)")).on_click(
+                            .child(action("pin", IconName::Pin, tr!("Pin ({keys})", keys = crate::platform_text("⌘P", "Ctrl+P"))).on_click(
                                 cx.listener(|this, _, w, cx| this.pin(w, cx)),
                             )),
                     )
-                    .child(action("close", IconName::X, "Close (Esc)").on_click(
+                    .child(action("close", IconName::X, tr!("Close ({keys})", keys = "Esc")).on_click(
                         cx.listener(|this, _, w, cx| this.close(w, cx)),
                     )),
             )

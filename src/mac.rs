@@ -32,6 +32,8 @@ use objc2_foundation::{NSArray, NSData, NSDictionary, NSError, NSString, NSURL};
 use objc2_screen_capture_kit::SCScreenshotManager;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use crate::i18n::tr;
+
 /// One display frozen at capture time, as tightly packed BGRA.
 pub struct Shot {
     pub display: CGDirectDisplayID,
@@ -118,9 +120,11 @@ const COMMAND: u64 = 0x100000;
 /// leaves only the shortcuts the user changed.
 const SHORTCUTS_TABLE: &str =
     "/System/Library/ExtensionKit/Extensions/KeyboardSettings.appex/Contents/Resources/en.lproj/DefaultShortcutsTable.xml";
+const SHORTCUTS_NAMES: &str = "/System/Library/ExtensionKit/Extensions/KeyboardSettings.appex/Contents/Resources/DefaultShortcutsTable.loctable";
 
 /// The macOS shortcuts that are on: the system defaults, as changed in `com.apple.symbolichotkeys`.
 pub fn system_shortcuts() -> Vec<SystemShortcut> {
+    use crate::i18n::Language;
     use serde_json::Value;
     use std::process::{Command, Stdio};
     fn json(plist: &[u8]) -> Option<Value> {
@@ -134,6 +138,16 @@ pub fn system_shortcuts() -> Vec<SystemShortcut> {
         plutil.stdin.take()?.write_all(plist).ok()?;
         serde_json::from_slice(&plutil.wait_with_output().ok()?.stdout).ok()
     }
+    // English name → Apple's translation.
+    let names = match crate::i18n::current() {
+        Language::English => None,
+        language => {
+            let locale = if language == Language::Chinese { "zh_CN" } else { language.tag() };
+            Command::new("/usr/bin/plutil").args(["-extract", locale, "json", "-o", "-", SHORTCUTS_NAMES]).output().ok()
+        }
+    };
+    let names: std::collections::HashMap<String, String> = names.and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
+    let named = |name: String| names.get(&name).cloned().unwrap_or(name);
     // id → (on, character, modifiers, name, section)
     let mut all = std::collections::BTreeMap::new();
     fn walk(elements: &[Value], section: &str, all: &mut std::collections::BTreeMap<u64, (bool, u64, u64, String, String)>) {
@@ -159,7 +173,7 @@ pub fn system_shortcuts() -> Vec<SystemShortcut> {
     if let Some(Value::Object(changed)) = changed.as_ref().map(|v| &v["AppleSymbolicHotKeys"]) {
         for (id, entry) in changed {
             let Ok(id) = id.parse::<u64>() else { continue };
-            let slot = all.entry(id).or_insert_with(|| (false, 0, 0, "a macOS shortcut".into(), String::new()));
+            let slot = all.entry(id).or_insert_with(|| (false, 0, 0, tr!("a macOS shortcut").into(), String::new()));
             slot.0 = entry["enabled"].as_bool().or_else(|| entry["enabled"].as_u64().map(|n| n != 0)).unwrap_or(slot.0);
             let parameters = &entry["value"]["parameters"];
             if let (Some(character), Some(modifiers)) = (parameters[0].as_u64(), parameters[2].as_u64()) {
@@ -169,7 +183,7 @@ pub fn system_shortcuts() -> Vec<SystemShortcut> {
     }
     all.into_values()
         .filter(|(on, character, ..)| *on && !matches!(character, 0 | 65535))
-        .map(|(_, character, modifiers, name, section)| SystemShortcut { name, section, character, modifiers })
+        .map(|(_, character, modifiers, name, section)| SystemShortcut { name: named(name), section: named(section), character, modifiers })
         .collect()
 }
 
@@ -201,7 +215,7 @@ pub fn set_tray_badge(item: &objc2_app_kit::NSStatusItem, on: bool) {
     if let Some(old) = button.viewWithTag(TAG) {
         old.removeFromSuperview();
     }
-    let Some(dot) = on.then(|| NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("circle.fill"), Some(&NSString::from_str("Update available")))).flatten() else {
+    let Some(dot) = on.then(|| NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("circle.fill"), Some(&NSString::from_str(tr!("Update available"))))).flatten() else {
         return;
     };
     // The icon is 22 pt square, centered; its frame's corner sits at (0.9, 0.16) of it.

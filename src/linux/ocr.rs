@@ -4,6 +4,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+use crate::i18n::{Language, tr};
 use crate::ocr::Recognized;
 
 type Box4 = (f32, f32, f32, f32);
@@ -11,7 +12,6 @@ type Box4 = (f32, f32, f32, f32);
 /// Tesseract reads text about 20 px tall best, so screen text is read enlarged, up to this many pixels.
 const UPSCALE: u32 = 3;
 const UPSCALE_PIXELS: u64 = 20_000_000;
-const MISSING: &str = "Text recognition needs Tesseract: install the tesseract-ocr package";
 
 pub fn recognize(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<Recognized, String> {
     if let Some(code) = crate::ocr::qr(bgra, width, height) {
@@ -26,10 +26,10 @@ pub fn text_boxes(bgra: &[u8], width: u32, height: u32) -> Result<Vec<Box4>, Str
     Ok(lines(bgra, width, height, &[])?.into_iter().map(|(r, _)| r).collect())
 }
 
-/// Tesseract's installed languages, as (code, English name). Asked once.
+/// Tesseract's installed languages, as (code, name in Kiri's language). Asked once for each.
 pub fn languages() -> &'static [(String, String)] {
-    static LANGUAGES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
-    LANGUAGES.get_or_init(|| {
+    static LANGUAGES: [std::sync::OnceLock<Vec<(String, String)>>; Language::ALL.len()] = [const { std::sync::OnceLock::new() }; _];
+    LANGUAGES[crate::i18n::current() as usize].get_or_init(|| {
         let Ok(out) = Command::new("tesseract").arg("--list-langs").stderr(Stdio::null()).output() else { return Vec::new() };
         // The first line names the folder the languages are in.
         let list = String::from_utf8_lossy(&out.stdout).lines().skip(1).map(str::trim).filter(|c| !c.is_empty() && *c != "osd").map(str::to_string).collect::<Vec<_>>();
@@ -39,23 +39,23 @@ pub fn languages() -> &'static [(String, String)] {
 
 fn name(code: &str) -> Option<&'static str> {
     Some(match code {
-        "eng" => "English",
-        "deu" => "German",
-        "fra" => "French",
-        "spa" => "Spanish",
-        "ita" => "Italian",
-        "por" => "Portuguese",
-        "nld" => "Dutch",
-        "pol" => "Polish",
-        "rus" => "Russian",
-        "ukr" => "Ukrainian",
-        "tur" => "Turkish",
-        "ara" => "Arabic",
-        "hin" => "Hindi",
-        "jpn" => "Japanese",
-        "kor" => "Korean",
-        "chi_sim" => "Chinese (Simplified)",
-        "chi_tra" => "Chinese (Traditional)",
+        "eng" => tr!("English"),
+        "deu" => tr!("German"),
+        "fra" => tr!("French"),
+        "spa" => tr!("Spanish"),
+        "ita" => tr!("Italian"),
+        "por" => tr!("Portuguese"),
+        "nld" => tr!("Dutch"),
+        "pol" => tr!("Polish"),
+        "rus" => tr!("Russian"),
+        "ukr" => tr!("Ukrainian"),
+        "tur" => tr!("Turkish"),
+        "ara" => tr!("Arabic"),
+        "hin" => tr!("Hindi"),
+        "jpn" => tr!("Japanese"),
+        "kor" => tr!("Korean"),
+        "chi_sim" => tr!("Chinese (Simplified)"),
+        "chi_tra" => tr!("Chinese (Traditional)"),
         _ => return None,
     })
 }
@@ -63,7 +63,7 @@ fn name(code: &str) -> Option<&'static str> {
 /// Lines top to bottom with their boxes. An empty `languages` reads in every installed one.
 fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<Vec<(Box4, String)>, String> {
     if width == 0 || height == 0 || bgra.len() != (width * height * 4) as usize {
-        return Err("Invalid image".into());
+        return Err(tr!("Invalid image").into());
     }
     let up = (1..=UPSCALE).rev().find(|s| (width * s) as u64 * (height * s) as u64 <= UPSCALE_PIXELS).unwrap_or(1);
     let (w, h) = (width * up, height * up);
@@ -71,7 +71,7 @@ fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<V
     if up == 1 {
         pnm.extend(bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]));
     } else {
-        let image = image::RgbaImage::from_raw(width, height, bgra.to_vec()).ok_or("Invalid image")?;
+        let image = image::RgbaImage::from_raw(width, height, bgra.to_vec()).ok_or(tr!("Invalid image"))?;
         let large = image::imageops::resize(&image, w, h, image::imageops::FilterType::CatmullRom);
         pnm.extend(large.into_raw().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]));
     }
@@ -84,15 +84,15 @@ fn lines(bgra: &[u8], width: u32, height: u32, languages: &[String]) -> Result<V
         command.arg("-l").arg(chosen.join("+"));
     }
     let mut child = command.arg("tsv").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => MISSING.to_string(),
-        _ => format!("Recognition failed: {e}"),
+        std::io::ErrorKind::NotFound => tr!("Text recognition needs Tesseract: install the tesseract-ocr package").to_string(),
+        _ => tr!("Recognition failed: {err}", err = e),
     })?;
-    let mut stdin = child.stdin.take().ok_or("Recognition failed")?;
+    let mut stdin = child.stdin.take().ok_or_else(|| tr!("Recognition failed: {err}", err = "stdin"))?;
     let feed = std::thread::spawn(move || stdin.write_all(&pnm));
-    let out = child.wait_with_output().map_err(|e| format!("Recognition failed: {e}"))?;
+    let out = child.wait_with_output().map_err(|e| tr!("Recognition failed: {err}", err = e))?;
     let _ = feed.join();
     if !out.status.success() {
-        return Err(format!("Recognition failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(tr!("Recognition failed: {err}", err = String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(parse_tsv(&String::from_utf8_lossy(&out.stdout), 1. / up as f32))
 }

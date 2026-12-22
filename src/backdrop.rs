@@ -17,6 +17,7 @@ use tiny_skia::{FillRule, Mask, Paint, Pixmap, PixmapPaint, Transform};
 
 use crate::doc::R;
 use crate::editor::Editor;
+use crate::i18n::{Text, tr};
 use crate::paint::View;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -37,8 +38,8 @@ pub enum Kind {
     Radial,
 }
 
-pub const KINDS: [(Kind, &str); 4] =
-    [(Kind::Mesh, "Mesh"), (Kind::Vertical, "Vertical"), (Kind::Diagonal, "Diagonal"), (Kind::Radial, "Radial")];
+pub const KINDS: [(Kind, Text); 4] =
+    [(Kind::Mesh, Text("Mesh")), (Kind::Vertical, Text("Vertical")), (Kind::Diagonal, Text("Diagonal")), (Kind::Radial, Text("Radial"))];
 
 pub const SOLIDS: [u32; 10] = [
     0xF2F2F7, 0xFFFFFF, 0x1C1C1E, 0xE8EEF9, 0xFFE8D6, 0xFDE2E4, 0xD8F3DC, 0xCDE7F0, 0xE4DDF7,
@@ -78,16 +79,16 @@ pub const PALETTES: [[u32; 4]; 11] = [
 ];
 
 /// (label, ratio, where it fits)
-pub const ASPECTS: [(&str, Option<(u32, u32)>, &str); 9] = [
-    ("Auto", None, "Padding only"),
-    ("1:1", Some((1, 1)), "Square posts"),
-    ("4:3", Some((4, 3)), "Slides and docs"),
-    ("3:2", Some((3, 2)), "Blog images"),
-    ("16:9", Some((16, 9)), "YouTube, X posts, slides"),
-    ("1.91:1", Some((191, 100)), "Link previews: LinkedIn, Facebook"),
-    ("9:16", Some((9, 16)), "Stories and Reels"),
-    ("4:5", Some((4, 5)), "Instagram portrait"),
-    ("2:3", Some((2, 3)), "Pinterest"),
+pub const ASPECTS: [(&str, Option<(u32, u32)>, Text); 9] = [
+    ("Auto", None, Text("Padding only")),
+    ("1:1", Some((1, 1)), Text("Square posts")),
+    ("4:3", Some((4, 3)), Text("Slides and docs")),
+    ("3:2", Some((3, 2)), Text("Blog images")),
+    ("16:9", Some((16, 9)), Text("YouTube, X posts, slides")),
+    ("1.91:1", Some((191, 100)), Text("Link previews: LinkedIn, Facebook")),
+    ("9:16", Some((9, 16)), Text("Stories and Reels")),
+    ("4:5", Some((4, 5)), Text("Instagram portrait")),
+    ("2:3", Some((2, 3)), Text("Pinterest")),
 ];
 
 /// A soft mesh from the screenshot's own colors: each corner takes its quadrant's most vivid common color.
@@ -495,8 +496,8 @@ pub struct Panel {
     _subs: Vec<Subscription>,
 }
 
-const SLIDERS: [(&str, f32); 5] =
-    [("Padding", 160.), ("Shadow", 1.), ("Inset", 120.), ("Inner radius", 32.), ("Outer radius", 48.)];
+const SLIDERS: [(Text, f32); 5] =
+    [(Text("Padding"), 160.), (Text("Shadow"), 1.), (Text("Inset"), 120.), (Text("Inner radius"), 32.), (Text("Outer radius"), 48.)];
 
 impl Panel {
     pub fn new(editor: WeakEntity<Editor>, b: &Backdrop, suggested: Fill, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -615,7 +616,7 @@ impl Panel {
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 if !saved {
-                    crate::toast::show("Couldn't capture the wallpaper", cx);
+                    crate::toast::show(tr!("Couldn't capture the wallpaper"), cx);
                     return;
                 }
                 forget(&path, window);
@@ -627,7 +628,7 @@ impl Panel {
 
     fn set_image(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if source(&path, 1024).is_none() {
-            crate::toast::show("Couldn't open that image", cx);
+            crate::toast::show(tr!("Couldn't open that image"), cx);
             return;
         }
         let blur = match self.editor.upgrade().and_then(|e| e.read(cx).backdrop.clone()).map(|b| b.fill) {
@@ -660,14 +661,14 @@ impl Render for Panel {
         let (border, background, muted) = (cx.theme().border, cx.theme().background, cx.theme().muted_foreground);
         let section = |title: &'static str| div().text_xs().font_semibold().text_color(muted).child(title);
         let mut sliders = SLIDERS.iter().zip(&self.sliders).map(|((name, _), s)| {
-            let label = h_flex().justify_between().child(div().text_xs().child(*name));
-            let label = if *name == "Inset" {
+            let label = h_flex().justify_between().child(div().text_xs().child(name.get()));
+            let label = if name.0 == "Inset" {
                 label.child(
                     Button::new("recenter")
-                        .label("Recenter")
+                        .label(tr!("Recenter"))
                         .xsmall()
                         .ghost()
-                        .tooltip("Crop to the content so the inset is even on every side")
+                        .tooltip(tr!("Crop to the content so the inset is even on every side"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let _ = this.editor.update(cx, |e, cx| e.recenter(cx));
                         })),
@@ -737,23 +738,23 @@ impl Render for Panel {
                 },
             ))
         };
-        let gradient_header = h_flex().justify_between().child(section("Gradient")).when(kind.is_some(), |row| {
+        let gradient_header = h_flex().justify_between().child(section(tr!("Gradient"))).when(kind.is_some(), |row| {
             row.child(
                 h_flex()
                     .gap_1()
                     .children(self.stops.iter().map(|s| ColorPicker::new(s).xsmall().anchor(Anchor::TopRight)))
-                    .child(reorder("swap", IconName::ArrowLeftRight, "Reverse direction", |mut c| {
+                    .child(reorder("swap", IconName::ArrowLeftRight, tr!("Reverse direction"), |mut c| {
                         c.reverse();
                         c
                     }, cx))
-                    .child(reorder("shuffle", IconName::Shuffle, "Shuffle colors", shuffle, cx)),
+                    .child(reorder("shuffle", IconName::Shuffle, tr!("Shuffle colors"), shuffle, cx)),
             )
         });
         let kinds = kind.map(|current| {
-            h_flex().gap_1().children(KINDS.iter().enumerate().map(|(i, (k, name))| {
+            h_flex().flex_wrap().gap_1().children(KINDS.iter().enumerate().map(|(i, (k, name))| {
                 let k = *k;
                 Button::new(("kind", i))
-                    .label(*name)
+                    .label(name.get())
                     .xsmall()
                     .ghost()
                     .selected(current == k)
@@ -774,12 +775,12 @@ impl Render for Panel {
         let name = picture.clone().filter(|_| !wallpaper);
         let image_header = h_flex()
             .gap_2()
-            .child(section("Image"))
+            .child(section(tr!("Image")))
             .children(name.clone().map(|name| div().flex_1().min_w_0().truncate().text_xs().text_color(muted).child(name)))
             .when(name.is_none(), |row| row.child(div().flex_1()))
             .child(
                 Button::new("wallpaper")
-                    .label("Wallpaper")
+                    .label(tr!("Wallpaper"))
                     .xsmall()
                     .ghost()
                     .selected(wallpaper)
@@ -787,19 +788,19 @@ impl Render for Panel {
             )
             .child(
                 Button::new("choose-image")
-                    .label("Choose…")
+                    .label(tr!("Choose…"))
                     .xsmall()
                     .ghost()
                     .on_click(cx.listener(|this, _, window, cx| this.choose_image(window, cx))),
             );
         let image_blur = picture.map(|_| {
-            v_flex().gap_1().child(div().text_xs().child("Blur")).child(Slider::new(&self.blur))
+            v_flex().gap_1().child(div().text_xs().child(tr!("Blur"))).child(Slider::new(&self.blur))
         });
         let aspects = ASPECTS.iter().enumerate().map(|(i, (name, aspect, fits))| {
             let aspect = *aspect;
             Button::new(("aspect", i))
-                .label(*name)
-                .tooltip(*fits)
+                .label(if aspect.is_none() { tr!("Auto") } else { *name })
+                .tooltip(fits.get())
                 .xsmall()
                 .ghost()
                 .selected(b.aspect == aspect)
@@ -815,8 +816,8 @@ impl Render for Panel {
                 .border_color(border)
                 .bg(background)
                 .child(
-                    h_flex().justify_between().child(div().text_sm().font_semibold().child("Backdrop")).child(
-                        Button::new("reset").label("Reset").xsmall().ghost().on_click(cx.listener(|this, _, window, cx| {
+                    h_flex().justify_between().child(div().text_sm().font_semibold().child(tr!("Backdrop"))).child(
+                        Button::new("reset").label(tr!("Reset")).xsmall().ghost().on_click(cx.listener(|this, _, window, cx| {
                             // Closing first makes the editor build a fresh panel, so the sliders reset too.
                             crate::settings::update(cx, |s| s.backdrop = None);
                             let _ = this.editor.update(cx, |e, cx| {
@@ -827,9 +828,9 @@ impl Render for Panel {
                     ),
                 )
                 .children(rows)
-                .child(section("Aspect ratio"))
+                .child(section(tr!("Aspect ratio")))
                 .child(h_flex().flex_wrap().gap_1().children(aspects))
-                .child(section("Solid"))
+                .child(section(tr!("backdrop|Solid")))
                 .child(h_flex().flex_wrap().gap(px(6.)).children(solids))
                 .child(gradient_header)
                 .child(h_flex().flex_wrap().gap(px(6.)).children(gradients))
@@ -842,7 +843,7 @@ impl Render for Panel {
                         .gap_2()
                         .child(
                             Button::new("remove")
-                                .label("Remove")
+                                .label(tr!("Remove"))
                                 .small()
                                 .ghost()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -852,7 +853,7 @@ impl Render for Panel {
                         .child(div().flex_1())
                         .child(
                             Button::new("done")
-                                .label("Done")
+                                .label(tr!("Done"))
                                 .small()
                                 .primary()
                                 .on_click(cx.listener(|this, _, window, cx| {
