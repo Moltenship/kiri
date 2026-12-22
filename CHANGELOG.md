@@ -2,6 +2,21 @@
 
 All notable changes to Kiri. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.3.2] - 2026-12-22
+
+### Added
+- Hold Z while selecting an area to magnify the screen ten times around the pointer. Option with the arrow keys moves the pointer by one pixel.
+- Settings → General → File name is a builder: click a date or time field to add it to the name.
+- Edit → Rotate Clockwise and Rotate Counterclockwise turn the image with its crop and annotations, which stay editable.
+- Load From Clipboard can have a global hotkey, and `kiri --capture clipboard` does the same.
+- ⇧⌘R rasterizes the annotations into the image.
+
+### Changed
+- macOS: the editor opens faster after a capture, in about 0.2 seconds instead of up to 0.45, and without the window's opening animation.
+- Reopen Last Screenshot goes back through the last ten closed editors.
+- Save Image As follows the extension typed in the name, JPEG included.
+- The canvas grows further around a small screenshot, for notes beside it.
+
 ## [0.3.1] - 2026-11-24
 
 ### Added
