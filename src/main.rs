@@ -1069,7 +1069,7 @@ pub fn deliver(image: TiledImage, scale: f32, display: Option<u32>, cx: &mut App
             .spawn(async move {
                 let png = copy.then(|| export::encode_bgra(shot.width, shot.height, shot.read(shot.full()), scale));
                 let temp = png.as_ref().and_then(|png| editor::write_temp(png, &name));
-                let saved = save_to.and_then(|path| export::save_capture(&shot, scale, path, format).ok());
+                let saved = save_to.map(|path| export::save_capture(&shot, scale, path, format)).transpose();
                 (png, temp, saved)
             })
             .await;
@@ -1077,6 +1077,10 @@ pub fn deliver(image: TiledImage, scale: f32, display: Option<u32>, cx: &mut App
             if let Some(png) = png {
                 mac::copy_png(&png, temp.as_deref());
             }
+            let saved = saved.unwrap_or_else(|err| {
+                toast::show(tr!("Couldn't save: {err}", err = err), cx);
+                None
+            });
             if thumbnail {
                 preview::open(image, scale, display, saved, cx);
             } else if let Some(path) = saved.filter(|_| !edit) {

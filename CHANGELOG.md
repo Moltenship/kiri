@@ -7,6 +7,9 @@ All notable changes to Kiri. Versions follow [Semantic Versioning](https://semve
 ### Added
 - `kiri --capture area --once` takes a capture without keeping Kiri in the tray: it quits when you close the editor or thumbnail. Made for shortcuts bound in a window manager or a launcher.
 
+### Fixed
+- Saving after a capture creates the save folder when it is missing, such as a Linux home without a Desktop, and says so when it can't save. The capture was lost without a word.
+
 ## [0.3.2] - 2026-12-22
 
 ### Added
