@@ -9,6 +9,8 @@ All notable changes to Kiri. Versions follow [Semantic Versioning](https://semve
 
 ### Fixed
 - Saving after a capture creates the save folder when it is missing, such as a Linux home without a Desktop, and says so when it can't save. The capture was lost without a word.
+- Scrolling capture no longer stops partway down a page when a link lights up under the pointer or a header sticks to the top on the first scroll, and waits for pages that react slowly to scrolling.
+- When scrolling capture stops early, the message that says why stays on screen instead of giving way to "Saved".
 
 ## [0.3.2] - 2026-12-22
 

@@ -72,9 +72,9 @@ Press a hotkey, grab part of the screen, and land in a fast editor. Annotate, re
 ### 04 Scrolling capture
 - Auto-scroll down or up. Stop on `Esc`, when nothing moves, or at max height. Keep what was captured so far.
 - Manual mode as the fallback for apps that ignore synthetic scrolling: Settings → Scroll by hand. The user scrolls and Kiri stitches, so it needs no Accessibility. When frames stop overlapping, the HUD asks to scroll back and stitching resumes from the last good frame.
-- Stitch by finding the overlap between frames. Ignore sticky headers and footers. Don't assume a fixed scroll step: smooth scrolling and inertia make it vary.
+- Stitch by finding the overlap between frames. Ignore sticky headers and footers. Don't assume a fixed scroll step: smooth scrolling and inertia make it vary. Up to three solid bands of rows may differ between frames, so a link lit up under the pointer or a header that sticks on the first scroll doesn't end the capture.
 - Show progress. A tall result must not freeze the editor.
-- Say why it stopped when it is not obvious: max height reached, nothing scrolled (with the Reverse scroll direction hint), or frames that stopped overlapping. Each step waits until the frame settles. A Speed slider sets how far each step scrolls, from 20% to 60% of the area, so frames always overlap.
+- Say why it stopped when it is not obvious: max height reached, nothing scrolled (with the Reverse scroll direction hint), or frames that stopped overlapping. With auto-save on, that message takes the place of "Saved". Each step waits until the frame settles, and a page counts as ended only after about a second without movement, since slow pages react late. A Speed slider sets how far each step scrolls, from 20% to 60% of the area, so frames always overlap.
 - macOS needs Accessibility. On Windows, wheel events go to the window under the cursor, and elevated windows ignore input from non-elevated apps, so only Scroll by hand works on them.
 - On X11 XTest sends wheel clicks, one per 100 points of the step, since X has no pixel scrolling. Wayland lets no app read frames or send input, so scrolling capture is hidden there.
 

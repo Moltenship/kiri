@@ -16,6 +16,11 @@ use crate::tiled::TiledImage;
 const HUD_W: f32 = 300.;
 const HUD_H: f32 = 44.;
 const GAP: f32 = 8.;
+/// Unmoved frames, about 0.14 s each, before another wheel step, for pages slow to react. Sooner,
+/// both steps could land in one frame and leave no overlap.
+const RETRY: u32 = 6;
+/// Unmoved frames that mean the end of the page.
+const END: u32 = 8;
 
 #[derive(Default)]
 struct Session {
@@ -61,10 +66,7 @@ pub fn start(rect: (f32, f32, f32, f32), display: u32, up: bool, cx: &mut App) {
             crate::grab_escape(false, cx);
             cx.set_global(Session::default());
             if let Some((image, scale)) = image {
-                crate::deliver(image, scale, Some(display), cx);
-            }
-            if let Some(note) = note.flatten() {
-                crate::toast::show(note, cx);
+                crate::deliver(image, scale, Some(display), note.flatten(), cx);
             }
         });
     });
@@ -127,7 +129,9 @@ async fn run(
                 wait(100).await;
                 continue;
             }
-            sys::scroll(cursor, delta);
+            if still % RETRY == 0 {
+                sys::scroll(cursor, delta);
+            }
             settled(rect, display, &executor).await
         };
         let Some(frame) = frame else { break };
@@ -154,7 +158,7 @@ async fn run(
             Step::NoMovement if manual => {}
             Step::NoMovement => {
                 still += 1;
-                if still == 2 {
+                if still == END {
                     if stitcher.height() == h {
                         note = Some(tr!("Nothing scrolled. Try Reverse scroll direction or Scroll by hand in Settings."));
                     }

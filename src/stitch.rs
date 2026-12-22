@@ -8,7 +8,13 @@ const PIXEL_TOLERANCE: u8 = 32;
 const MAX_CHANGED: usize = 2;
 /// A mismatched row outweighs this many matched ones, so blank rows can't buy a wrong shift.
 const MISS_PENALTY: usize = 16;
-const VERIFIED_CANDIDATES: usize = 16;
+/// A highlight under the pointer or a header that just stuck spoils a solid band of rows, while a
+/// wrong shift mismatches all over. So in up to `MAX_BANDS` bands, rows after the first cost this.
+const BAND_PENALTY: usize = 5;
+const MAX_BANDS: usize = 3;
+/// Matching rows a band may have inside it: text that changes color keeps some rows alike.
+const BAND_GAP: usize = 4;
+const VERIFIED_CANDIDATES: usize = 256;
 
 /// Means catch thin features such as text; samples tell apart rows of texture whose means are alike.
 #[derive(Clone, Copy)]
@@ -109,18 +115,9 @@ impl Stitcher {
         let min_overlap = (h / 16).max(8);
 
         let mut candidates = Vec::new();
-        'shift: for shift in 1..end - top {
+        for shift in 1..end - top {
             let core = top..end - shift;
-            let budget = core.len() / MISS_PENALTY;
-            let mut misses = 0;
-            for y in core {
-                if !matches(y, shift) {
-                    misses += 1;
-                    if misses > budget {
-                        continue 'shift;
-                    }
-                }
-            }
+            let Some(penalty) = penalty(core.map(|y| matches(y, shift))) else { continue };
             // Unchanged rows around the changed band are evidence while they also match shifted;
             // on a sparse page the band alone is too short to trust.
             let up = (0..top).rev().take_while(|&y| matches(y, shift)).count();
@@ -128,7 +125,7 @@ impl Stitcher {
                 .take_while(|&y| matches(y, shift))
                 .count();
             let overlap = top - up..end - shift + down;
-            let score = overlap.len().saturating_sub(MISS_PENALTY * misses);
+            let score = overlap.len().saturating_sub(penalty);
             if score >= min_overlap {
                 candidates.push((score, shift, overlap));
             }
@@ -149,9 +146,7 @@ impl Stitcher {
 
     fn pixels_match(&self, frame: &[u8], shift: usize, rows: Range<usize>) -> bool {
         let stride = self.width * 4;
-        let budget = rows.len() / MISS_PENALTY;
-        let mut misses = 0;
-        for y in rows {
+        penalty(rows.map(|y| {
             let next = &frame[y * stride..][..stride];
             let prev = &self.prev[(y + shift) * stride..][..stride];
             let changed: u32 = next
@@ -159,15 +154,32 @@ impl Stitcher {
                 .zip(prev)
                 .map(|(a, b)| u32::from(a.abs_diff(*b) > PIXEL_TOLERANCE))
                 .sum();
-            if changed as usize > stride / 64 {
-                misses += 1;
-                if misses > budget {
-                    return false;
-                }
-            }
-        }
-        true
+            changed as usize <= stride / 64
+        }))
+        .is_some()
     }
+}
+
+/// What the mismatched rows cost, or `None` once they outweigh the rest.
+fn penalty(rows: impl ExactSizeIterator<Item = bool>) -> Option<usize> {
+    let budget = rows.len();
+    let (mut misses, mut bands, mut penalty, mut last) = (0, 0, 0, None);
+    for (y, matched) in rows.enumerate() {
+        if matched {
+            continue;
+        }
+        misses += 1;
+        bands += usize::from(last.is_none_or(|last| y - last > BAND_GAP + 1));
+        last = Some(y);
+        penalty = match bands {
+            ..=MAX_BANDS => MISS_PENALTY * bands + BAND_PENALTY * (misses - bands),
+            _ => MISS_PENALTY * misses,
+        };
+        if penalty > budget {
+            return None;
+        }
+    }
+    Some(penalty)
 }
 
 fn signatures(frame: &[u8], width: usize, out: &mut Vec<Signature>) {
@@ -519,6 +531,62 @@ mod tests {
             .filter(|(a, b)| a.abs_diff(**b) > 8)
             .count();
         assert!(off < out.len() / 1000, "{off} bytes off");
+    }
+
+    /// What a page draws under a pointer that stays put: a pill lit up around the middle of the frame.
+    fn lit(mut frame: Vec<u8>, width: usize, rows: Range<usize>) -> Vec<u8> {
+        for y in rows {
+            for x in width * 2 / 5..width * 3 / 5 {
+                put(&mut frame, width, x, y, [218, 105, 9, 255]);
+            }
+        }
+        frame
+    }
+
+    #[test]
+    fn hover_under_the_pointer() {
+        for (h, step) in [(500, 166), (700, 280), (1100, 440)] {
+            for seed in 1..20 {
+                let page = dense_page(W, 3000, seed);
+                let (a, b) = (frame(&page, W, h, 90), frame(&page, W, h, 90 + step));
+                let pill = h / 2 - 12..h / 2 + 12;
+                let (lit_a, lit_b) = (lit(a.clone(), W, pill.clone()), lit(b.clone(), W, pill));
+                for (from, to) in [(&a, &lit_b), (&lit_a, &b), (&lit_a, &lit_b)] {
+                    let mut stitcher = Stitcher::new(from, W as u32, h as u32, u32::MAX);
+                    assert_eq!(stitcher.push(to), Step::Appended { rows: step as u32 }, "height {h}, seed {seed}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hovered_text_and_a_pill() {
+        let (h, step) = (500, 166);
+        for seed in 1..20 {
+            let page = dense_page(W, 3000, seed);
+            let (from, mut to) = (frame(&page, W, h, 90), frame(&page, W, h, 90 + step));
+            to = lit(to, W, 238..262);
+            for y in [99, 101, 104] {
+                to = lit(to, W, y..y + 1);
+            }
+            let mut stitcher = Stitcher::new(&from, W as u32, h as u32, u32::MAX);
+            assert_eq!(stitcher.push(&to), Step::Appended { rows: step as u32 }, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn header_that_sticks_on_the_first_scroll() {
+        let (h, step) = (1100, 366);
+        for seed in 1..20 {
+            let page = dense_page(W, 3000, seed);
+            let stride = W * 4;
+            let mut from = page[..h * stride].to_vec();
+            bar(&mut from, W, 68..124, 40);
+            let mut to = page[step * stride..(step + h) * stride].to_vec();
+            bar(&mut to, W, 0..56, 40);
+            let mut stitcher = Stitcher::new(&from, W as u32, h as u32, u32::MAX);
+            assert_eq!(stitcher.push(&to), Step::Appended { rows: step as u32 }, "seed {seed}");
+        }
     }
 
     #[test]
