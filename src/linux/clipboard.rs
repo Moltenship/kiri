@@ -58,8 +58,14 @@ pub fn copy_text(text: &str) {
     owner.offer([a.UTF8_STRING, a.TEXT_UTF8, a.TEXT].into_iter().map(|kind| (kind, text.clone())).collect());
 }
 
+/// Whether what Kiri copied is still on the clipboard.
+pub fn held() -> bool {
+    OWNER.get().copied().flatten().is_some_and(|owner| !owner.offered.lock().unwrap().is_empty())
+}
+
+static OWNER: OnceLock<Option<&'static Owner>> = OnceLock::new();
+
 fn owner() -> Option<&'static Owner> {
-    static OWNER: OnceLock<Option<&'static Owner>> = OnceLock::new();
     *OWNER.get_or_init(|| {
         let owner: &'static Owner = Box::leak(Box::new(start().inspect_err(|e| eprintln!("kiri: can't copy images: {e}")).ok()?));
         std::thread::spawn(move || owner.serve());

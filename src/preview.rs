@@ -143,14 +143,13 @@ impl Preview {
             .unwrap_or_else(|| settings::get(cx).save_path());
         let (image, scale, format) = (self.image.clone(), self.scale, settings::get(cx).save_format);
         let write = cx.background_spawn(async move { export::save_capture(&image, scale, path, format) });
-        cx.spawn(async move |_, cx| {
+        crate::work(cx, async move |cx| {
             let result = write.await;
             cx.update(|cx| match result {
                 Ok(path) => crate::toast::saved(path, cx),
                 Err(err) => crate::toast::show(tr!("Couldn't save: {err}", err = err), cx),
             });
-        })
-        .detach();
+        });
         self.close(window, cx);
     }
 

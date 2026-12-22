@@ -55,6 +55,10 @@ The editor opens with the select tool; to start with the tool you used last, tur
 
 Add `--then` to choose what happens after that one capture, instead of the after-capture settings: any of `edit`, `thumbnail`, `copy`, and `save`, separated by commas, as in `kiri --capture area --then copy,save`.
 
+If Kiri isn't running, `--capture` starts it and it stays in the menu bar or tray. To keep nothing running between screenshots, add `--once` and bind the command in your desktop, window manager, or launcher: `kiri --capture area --once` takes the capture, stays open for its editor or thumbnail, and quits after you close it. It has no tray icon and leaves Kiri's own shortcuts unbound. `kiri --open <file> --once` edits an image the same way. When Kiri is already running, it takes the capture and keeps running.
+
+On Linux, an app that copied something has to keep running for others to paste it. After a copy, `--once` waits in the background until you copy something else.
+
 Kiri can record your screen, so it won't take a capture for another app until you allow it. The first request shows an Allow button. Settings → Advanced → Automation turns it on or off.
 
 ## On Windows
@@ -82,7 +86,7 @@ Shortcuts and keys work as on Windows: Ctrl where macOS uses `⌘`, and the capt
 - **Text recognition** uses Tesseract. Install it with `sudo apt install tesseract-ocr`, and a language's data with `tesseract-ocr-deu` and the like. Settings → Advanced lists the installed languages.
 - **On X11** everything in this guide works, except right-clicking a pin, which has no menu yet. Capture Screen takes the monitor under the pointer.
 - **On Wayland**, the default on Ubuntu, apps can't read the screen or float windows over it, so Kiri asks the desktop. Capture Area, Recognize Text, and Capture Window open the desktop's screenshot picker; take the shot there and Kiri opens it. Capture Screen takes the whole desktop, every monitor. The desktop may ask once whether Kiri may take screenshots. Messages show as notifications, and captures open in the editor instead of a thumbnail. Scrolling capture, Active Window, Repeat Area, Freeze the screen, and pins aren't available.
-- **Hotkeys on Wayland.** Kiri asks the desktop to bind its shortcuts, and the desktop may ask you to confirm or pick other keys. Many desktops, including GNOME on Ubuntu 22.04 and 24.04, can't do this yet. There, add a custom shortcut in the desktop's keyboard settings (on Ubuntu, Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts) with the command `kiri --capture area`, using the full path to the binary, and allow Automation when Kiri asks the first time. The other actions are listed under [Automation](#automation).
+- **Hotkeys on Wayland.** Kiri asks the desktop to bind its shortcuts, and the desktop may ask you to confirm or pick other keys. Many desktops, including GNOME on Ubuntu 22.04 and 24.04, can't do this yet. There, add a custom shortcut in the desktop's keyboard settings (on Ubuntu, Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts) with the command `kiri --capture area`, using the full path to the binary, and allow Automation when Kiri asks the first time. Add `--once` if you don't want Kiri to stay in the tray. The other actions are listed under [Automation](#automation).
 - **Minimal installs** that run Kiri without a desktop's usual libraries need `libxcb1`, `libxkbcommon-x11-0`, and a graphics driver with Vulkan or OpenGL ES, such as Mesa's `mesa-vulkan-drivers`.
 
 ## Updates

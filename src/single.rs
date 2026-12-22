@@ -1,4 +1,4 @@
-//! One Kiri per user: a second launch hands its request to the running one and exits,
+//! One Kiri per user, `--once` aside: a second launch hands its request to the running one and exits,
 //! so there is never a second tray icon or a fight over the hotkeys.
 
 use std::io::{BufRead, BufReader, Write};

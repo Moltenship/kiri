@@ -118,6 +118,7 @@ fn quit(cx: &mut App) {
     match settings::get(cx).cmd_q {
         CmdQ::Quit => cx.quit(),
         CmdQ::CloseWindow => close(w, cx),
+        CmdQ::Ask if crate::once(cx) => close(w, cx),
         CmdQ::Ask => {
             let answer = w.update(cx, |_, window, cx| {
                 window.prompt(
@@ -371,6 +372,10 @@ pub fn reopen(doc: Document, cx: &mut App) {
 }
 
 fn remember_closed(editor: &Editor, cx: &mut App) {
+    // Reopen is a tray item and a hotkey, and `--once` has neither.
+    if crate::once(cx) {
+        return;
+    }
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let (image, scale) = (editor.image.clone(), editor.scale);
     let png = closed_dir().join(format!("{}.png", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
@@ -1155,8 +1160,9 @@ impl Editor {
         let frames = [self.export_pixmap(&self.objects, cx).0, self.export_pixmap(&under, cx).0];
         let path = settings::get(cx).save_path().with_extension("gif");
         let write = cx.background_spawn({
-            let path = path.clone();
+            let (path, working) = (path.clone(), crate::Working::new());
             async move {
+                let _working = working;
                 let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
                 export::encode_gif(&frames, 1000).and_then(|gif| std::fs::write(&path, gif).map_err(|e| e.to_string()))
             }
@@ -1188,14 +1194,13 @@ impl Editor {
             let named = self.saved_to.is_some();
             let path = self.saved_to.clone().unwrap_or_else(|| settings::get(cx).save_path());
             let write = write_later(pixmap.clone(), path, named, cx);
-            cx.spawn(async move |_, cx| {
+            crate::work(cx, async move |cx| {
                 let result = write.await;
                 cx.update(|cx| match result {
                     Ok(path) => crate::toast::saved(path, cx),
                     Err(err) => crate::toast::show(tr!("Couldn't save: {err}", err = err), cx),
                 });
-            })
-            .detach();
+            });
         }
         if copy {
             copy_later(move || export::encode_png(&pixmap.0, pixmap.1), cx);
@@ -1334,7 +1339,7 @@ impl Editor {
     }
 
     fn copy_text(&mut self, text: String, toast: impl Into<SharedString>, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        crate::ocr::write_text(text, cx);
         self.toast_done(toast, None, cx);
     }
 
@@ -1539,7 +1544,7 @@ impl Editor {
             }
             "c" | "x" if cmd => {
                 if !sel.is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(t[sel.clone()].to_string()));
+                    crate::ocr::write_text(t[sel.clone()].to_string(), cx);
                     if k.key == "x" {
                         edit.replace(&mut text, sel, "");
                     }
@@ -2452,7 +2457,9 @@ fn write_later(pixmap: Arc<(tiny_skia::Pixmap, f32)>, path: PathBuf, named: bool
         latest.retain(|(p, _)| *p != path);
         latest.push((path.clone(), generation));
     }
+    let working = crate::Working::new();
     cx.background_spawn(async move {
+        let _working = working;
         let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
         let (bytes, ext) = export::for_save(&pixmap.0, pixmap.1, format);
         let mut latest = LATEST.lock().unwrap_or_else(|e| e.into_inner());
@@ -2478,11 +2485,10 @@ pub fn copy_later(encode: impl FnOnce() -> Vec<u8> + Send + 'static, cx: &App) {
         let file = write_temp(&png, &name);
         (png, file)
     });
-    cx.spawn(async move |_| {
+    crate::work(cx, async move |_| {
         let (png, file) = png.await;
         mac::copy_png(&png, file.as_deref());
-    })
-    .detach();
+    });
 }
 
 pub fn write_temp(png: &[u8], name: &str) -> Option<PathBuf> {

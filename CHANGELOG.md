@@ -2,6 +2,11 @@
 
 All notable changes to Kiri. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- `kiri --capture area --once` takes a capture without keeping Kiri in the tray: it quits when you close the editor or thumbnail. Made for shortcuts bound in a window manager or a launcher.
+
 ## [0.3.2] - 2026-12-22
 
 ### Added

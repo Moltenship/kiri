@@ -410,17 +410,15 @@ impl Overlay {
             }
             match frozen {
                 Some(shot) => finish_area(mode, global, shot, add_to, cx),
-                None => cx
-                    .spawn(async move |cx| {
-                        // Lets the window server drop the overlay before the frame is taken.
-                        let settle = if cfg!(target_os = "macos") { 40 } else { 120 };
-                        cx.background_executor().timer(Duration::from_millis(settle)).await;
-                        let Some(shot) = mac::capture_area(display, global).await else {
-                            return cx.update(|cx| crate::toast::show(tr!("Couldn't capture the screen"), cx));
-                        };
-                        cx.update(|cx| finish_area(mode, global, shot, add_to, cx));
-                    })
-                    .detach(),
+                None => crate::work(cx, async move |cx| {
+                    // Lets the window server drop the overlay before the frame is taken.
+                    let settle = if cfg!(target_os = "macos") { 40 } else { 120 };
+                    cx.background_executor().timer(Duration::from_millis(settle)).await;
+                    let Some(shot) = mac::capture_area(display, global).await else {
+                        return cx.update(|cx| crate::toast::show(tr!("Couldn't capture the screen"), cx));
+                    };
+                    cx.update(|cx| finish_area(mode, global, shot, add_to, cx));
+                }),
             }
         });
     }
@@ -432,14 +430,13 @@ impl Overlay {
         cx.defer(move |cx| {
             let add_to = cx.global_mut::<Session>().add_to.take();
             close_all(cx);
-            cx.spawn(async move |cx| {
+            crate::work(cx, async move |cx| {
                 let shot = crate::window_capture::capture(id, background, color).await;
                 cx.update(|cx| match shot {
                     Some(shot) => hand_over(shot, add_to, cx),
                     None => crate::toast::show(tr!("Couldn't capture that window"), cx),
                 });
-            })
-            .detach();
+            });
         });
     }
 }

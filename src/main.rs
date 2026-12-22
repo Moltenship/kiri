@@ -42,7 +42,7 @@ use linux::{self as mac, window_capture};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -170,7 +170,8 @@ enum Command {
 
 /// Tray and hotkeys stop working when these are dropped.
 struct Resident {
-    tray: TrayIcon,
+    /// `None` with `--once`, which also leaves the hotkeys unbound.
+    tray: Option<TrayIcon>,
     /// `None` on Wayland, where the portal binds Kiri's shortcuts.
     hotkeys: Option<GlobalHotKeyManager>,
     #[cfg(target_os = "linux")]
@@ -182,6 +183,55 @@ struct Resident {
 }
 
 impl Global for Resident {}
+
+/// Whether this Kiri was started with `--once` and quits when it has nothing left to do.
+pub fn once(cx: &App) -> bool {
+    cx.global::<Resident>().tray.is_none()
+}
+
+static WORKING: AtomicUsize = AtomicUsize::new(0);
+
+/// Keeps a `--once` Kiri running until dropped, for work that no open window stands for.
+pub struct Working(());
+
+impl Working {
+    pub fn new() -> Self {
+        WORKING.fetch_add(1, Ordering::SeqCst);
+        Self(())
+    }
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        WORKING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Spawns `f` detached, as `Working` until it ends.
+pub fn work(cx: &App, f: impl AsyncFnOnce(&mut AsyncApp) + 'static) {
+    let working = Working::new();
+    cx.spawn(async move |cx| {
+        let _working = working;
+        f(cx).await
+    })
+    .detach();
+}
+
+fn quit_when_done(cx: &App) {
+    cx.spawn(async |cx| {
+        loop {
+            cx.background_executor().timer(Duration::from_millis(250)).await;
+            let busy = WORKING.load(Ordering::SeqCst) > 0 || cx.update(|cx| !cx.windows().is_empty());
+            // On Linux what was copied is gone once Kiri quits, so it stays until something else is copied.
+            #[cfg(target_os = "linux")]
+            let busy = busy || linux::holds_clipboard();
+            if !busy {
+                return cx.update(|cx| cx.quit());
+            }
+        }
+    })
+    .detach();
+}
 
 /// Bindings are written with `cmd`, which is Ctrl on Windows and Linux.
 pub fn keys(keys: &'static str) -> &'static str {
@@ -252,7 +302,7 @@ pub fn suspend_hotkeys(cx: &mut App) {
 pub fn reload_hotkeys(cx: &mut App) -> Vec<String> {
     let wanted: Vec<(Capture, String)> = Capture::ALL
         .iter()
-        .filter(|c| c.available())
+        .filter(|c| c.available() && !once(cx))
         .filter_map(|&c| settings::get(cx).hotkey(c).map(|k| (c, k)))
         .collect();
     #[cfg(target_os = "linux")]
@@ -377,6 +427,11 @@ fn main() {
         })
     });
     let capture = capture.map(|c| (c, then));
+    let once = args.iter().any(|a| a == "--once");
+    if once && open.is_none() && capture.is_none() {
+        eprintln!("kiri: --once needs --capture or --open");
+        std::process::exit(2);
+    }
     if args.iter().any(|a| a == "--quit") {
         return single::quit();
     }
@@ -405,13 +460,16 @@ fn main() {
             let _ = tx.unbounded_send(Command::Open(file.into()));
         }
         // The welcome window walks through permissions and shortcuts.
-        if first_launch && capture.is_none() {
+        if first_launch && capture.is_none() && !once {
             let _ = tx.unbounded_send(Command::Welcome);
         }
         if let Some((capture, then)) = capture {
             let _ = tx.unbounded_send(Command::Automation(capture, then));
         }
-        single::listen(tx.clone());
+        // The next launch starts its own Kiri, so one that is about to quit never gets its request.
+        if !once {
+            single::listen(tx.clone());
+        }
         #[cfg(windows)]
         win::update::note_installed_version();
         #[cfg(target_os = "linux")]
@@ -419,14 +477,16 @@ fn main() {
             linux::init(cx);
             linux::install_menu_entry();
         }
-        let resident = install_resident(tx);
+        let resident = install_resident(tx, once);
         cx.set_global(resident);
         for keys in reload_hotkeys(cx) {
             eprintln!("kiri: couldn't register {keys}");
         }
         refresh_tray(cx);
-        ocr::warm_up(cx);
-        update::start(cx);
+        if !once {
+            ocr::warm_up(cx);
+            update::start(cx);
+        }
 
         cx.spawn(async move |cx| {
             while let Some(command) = rx.next().await {
@@ -434,11 +494,14 @@ fn main() {
             }
         })
         .detach();
+        if once {
+            quit_when_done(cx);
+        }
         eprintln!("kiri: ready");
     });
 }
 
-fn install_resident(tx: mpsc::UnboundedSender<Command>) -> Resident {
+fn install_resident(tx: mpsc::UnboundedSender<Command>, once: bool) -> Resident {
     let hotkeys = direct_screen().then(|| GlobalHotKeyManager::new().expect("hotkey manager"));
     let escape = HotKey::new(None, Code::Escape);
     let escape_id = escape.id();
@@ -476,12 +539,14 @@ fn install_resident(tx: mpsc::UnboundedSender<Command>) -> Resident {
         let _ = tx.unbounded_send(command);
     }));
 
-    let tray = TrayIconBuilder::new().with_menu(Box::new(tray_menu(&settings::Settings::default(), None, false)));
-    #[cfg(target_os = "macos")]
-    let tray = tray.with_icon_templated(tray_glyph(false));
-    #[cfg(not(target_os = "macos"))]
-    let tray = tray.with_icon(tray_glyph(false));
-    let tray = tray.with_tooltip("Kiri").build().expect("tray icon");
+    let tray = (!once).then(|| {
+        let tray = TrayIconBuilder::new().with_menu(Box::new(tray_menu(&settings::Settings::default(), None, false)));
+        #[cfg(target_os = "macos")]
+        let tray = tray.with_icon_templated(tray_glyph(false));
+        #[cfg(not(target_os = "macos"))]
+        let tray = tray.with_icon(tray_glyph(false));
+        tray.with_tooltip("Kiri").build().expect("tray icon")
+    });
 
     Resident {
         tray,
@@ -546,7 +611,7 @@ pub fn refresh_tray(cx: &mut App) {
     let available = update.and_then(|u| u.available.as_ref()).map(|r| r.version.clone());
     let installing = update.is_some_and(|u| u.installing);
     let menu = tray_menu(settings::get(cx), available.as_deref(), installing);
-    let tray = &cx.global::<Resident>().tray;
+    let Some(tray) = &cx.global::<Resident>().tray else { return };
     tray.set_menu(Some(Box::new(menu)));
     #[cfg(target_os = "macos")]
     if let Some(item) = tray.ns_status_item() {
@@ -681,13 +746,11 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
         }
         Capture::Window => start_overlay(overlay::Mode::Window, at, None, cx),
         Capture::RepeatArea => match overlay::last_area(cx) {
-            Some((display, area)) => cx
-                .spawn(async move |cx| {
-                    if let Some(shot) = mac::capture_area(display, area).await {
-                        cx.update(|cx| deliver_shot(shot, cx));
-                    }
-                })
-                .detach(),
+            Some((display, area)) => work(cx, async move |cx| {
+                if let Some(shot) = mac::capture_area(display, area).await {
+                    cx.update(|cx| deliver_shot(shot, cx));
+                }
+            }),
             None => {
                 toast::show(tr!("No area to repeat yet. Select one now"), cx);
                 select_area(at, cx);
@@ -696,7 +759,7 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
         Capture::Fullscreen => fullscreen(cx),
         Capture::Delayed | Capture::DelayedArea => {
             let seconds = settings::get(cx).delay_seconds.max(1);
-            cx.spawn(async move |cx| {
+            work(cx, async move |cx| {
                 for n in (1..=seconds).rev() {
                     cx.update(|cx| toast::countdown(n, cx));
                     cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -708,12 +771,11 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
                     Capture::Delayed => cx.update(fullscreen),
                     _ => cx.update(|cx| select_area(Instant::now(), cx)),
                 }
-            })
-            .detach();
+            });
         }
         Capture::ActiveWindow => {
             let (background, color) = window_style(cx);
-            cx.spawn(async move |cx| {
+            work(cx, async move |cx| {
                 let shot = match window_capture::frontmost_window() {
                     Some(w) => window_capture::capture(w.id, background, color).await,
                     None => None,
@@ -722,8 +784,7 @@ fn capture(capture: Capture, at: Instant, cx: &mut App) {
                     Some(shot) => deliver_shot(shot, cx),
                     None => toast::show(tr!("No window to capture. Try Capture Screen instead"), cx),
                 });
-            })
-            .detach();
+            });
         }
         Capture::Settings | Capture::Reopen | Capture::Clipboard => {}
     }
@@ -748,7 +809,7 @@ fn select_area(at: Instant, cx: &mut App) {
     }
     // screencapture takes about 70 ms longer to write a PNG. BMP is as fast, but it comes converted to sRGB.
     let path = std::env::temp_dir().join(format!("kiri-area-{}.tiff", std::process::id()));
-    cx.spawn(async move |cx| {
+    work(cx, async move |cx| {
         let shot = cx
             .background_executor()
             .spawn(async move {
@@ -763,15 +824,14 @@ fn select_area(at: Instant, cx: &mut App) {
         if let Some((image, scale)) = shot {
             cx.update(|cx| deliver(image, scale, Some(mac::display_under_cursor()), cx));
         }
-    })
-    .detach();
+    });
 }
 
 fn start_overlay(mode: overlay::Mode, at: Instant, add_to: Option<AnyWindowHandle>, cx: &mut App) {
     let displays: Vec<u32> = cx.displays().iter().map(|d| u64::from(d.id()) as u32).collect();
     let s = settings::get(cx);
     let freeze = s.freeze_screen && s.kiri_selects();
-    cx.spawn(async move |cx| {
+    work(cx, async move |cx| {
         let windows = match mode {
             overlay::Mode::Window | overlay::Mode::Area => window_capture::list_windows(),
             _ => Vec::new(),
@@ -785,8 +845,7 @@ fn start_overlay(mode: overlay::Mode, at: Instant, add_to: Option<AnyWindowHandl
             displays.into_iter().map(|d| (d, None)).collect()
         };
         cx.update(|cx| overlay::start(screens, mode, windows, at, add_to, cx));
-    })
-    .detach();
+    });
 }
 
 /// What a capture through the screenshot portal is for.
@@ -807,7 +866,7 @@ fn portal_shot(shot: PortalShot, add_to: Option<AnyWindowHandle>, cx: &mut App) 
         return;
     }
     let displays: f32 = cx.displays().iter().map(|d| d.bounds().size.width.as_f32()).sum();
-    cx.spawn(async move |cx| {
+    work(cx, async move |cx| {
         let taken = linux::portal::screenshot(shot != PortalShot::Screen).await;
         let image = cx.background_executor().spawn(async move { taken.map(|b| b.and_then(|b| export::decode_bgra(&b))) }).await;
         TAKING.store(false, Ordering::SeqCst);
@@ -831,8 +890,7 @@ fn portal_shot(shot: PortalShot, add_to: Option<AnyWindowHandle>, cx: &mut App) 
                 None => deliver(image, scale, None, cx),
             }
         });
-    })
-    .detach();
+    });
 }
 
 fn fullscreen(cx: &mut App) {
@@ -846,7 +904,7 @@ fn fullscreen(cx: &mut App) {
         true => cx.displays().iter().map(|d| u64::from(d.id()) as u32).collect(),
         false => vec![display],
     };
-    cx.spawn(async move |cx| {
+    work(cx, async move |cx| {
         let shot = if let [one] = displays[..] {
             // X11 has one display for every monitor, so Kiri finds the one under the pointer itself.
             #[cfg(target_os = "linux")]
@@ -869,8 +927,7 @@ fn fullscreen(cx: &mut App) {
         if let Some(shot) = shot {
             cx.update(|cx| deliver_shot(shot, cx));
         }
-    })
-    .detach();
+    });
 }
 
 /// `gpui_kit::open_window`, with the theme following the window, which follows the system
@@ -1005,7 +1062,7 @@ pub fn deliver(image: TiledImage, scale: f32, display: Option<u32>, cx: &mut App
     }
     let save_to = then.save.then(|| s.save_path());
     let (format, copy, edit, name) = (s.save_format, then.copy, then.edit, s.file_name.clone());
-    cx.spawn(async move |cx| {
+    work(cx, async move |cx| {
         let shot = image.clone();
         let (png, temp, saved) = cx
             .background_executor()
@@ -1026,8 +1083,7 @@ pub fn deliver(image: TiledImage, scale: f32, display: Option<u32>, cx: &mut App
                 toast::saved(path, cx);
             }
         });
-    })
-    .detach();
+    });
 }
 
 /// The update item's mark, matching the dot on the menu bar icon.
