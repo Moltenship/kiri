@@ -221,29 +221,33 @@ pub(crate) fn qr(bgra: &[u8], width: u32, height: u32) -> Option<String> {
     })
 }
 
-/// Which of several recognizers' readings of one image fits it, given whether each one's script is
-/// Latin. Recognizers for other scripts read Latin text too, only worse, so theirs has to hold a
-/// fair share of letters that Latin text can't be mistaken for.
+/// Which of several recognizers' readings of one image fits it, the user's first language first.
+/// That one stays unless another reads clearly more: a short word such as "Open" is just as good
+/// a word as the "Ореп" a Russian recognizer makes of it.
 #[cfg(any(windows, test))]
-pub(crate) fn best(readings: &[(bool, String)]) -> usize {
-    // "HOME" comes back from a Cyrillic or Greek recognizer in its own look-alike letters.
-    const LOOKALIKES: &str = "АВЕКМНОРСТУХІЈЅаеорсухіјѕΑΒΕΖΗΙΚΜΝΟΡΤΥΧο";
-    let foreign = |text: &str| {
-        let letters = text.chars().filter(|c| c.is_alphabetic());
-        let (all, foreign) = letters.fold((0, 0), |(all, foreign), c| {
-            let latin = matches!(c, '\0'..='\u{24F}' | '\u{1E00}'..='\u{1EFF}') || LOOKALIKES.contains(c);
-            (all + 1, foreign + usize::from(!latin))
-        });
-        if foreign * 5 >= all { foreign } else { 0 }
-    };
-    let mut best = (0, readings.iter().position(|(latin, _)| *latin).unwrap_or(0));
-    for (i, (_, text)) in readings.iter().enumerate() {
-        let score = foreign(text);
-        if score > best.0 {
-            best = (score, i);
-        }
-    }
-    best.1
+pub(crate) fn best(readings: &[String]) -> usize {
+    let scores: Vec<_> = readings.iter().map(|text| letters_in_words(text)).collect();
+    let most = (0..scores.len()).rev().max_by_key(|&i| scores[i]).unwrap_or(0);
+    // Garbage can run a letter or two longer: "Имя" reads as "VIMA".
+    let clearly = scores[most] * 10 > scores[0] * 11 && scores[most] >= scores[0] + 3;
+    if scores[0] == 0 || clearly { most } else { 0 }
+}
+
+/// Letters in what could be words. Text in a script the recognizer doesn't know comes out as
+/// "CbeUJb" and "3TVlX": capitals in the middle, digits among letters, scripts mixed in a word.
+#[cfg(any(windows, test))]
+fn letters_in_words(text: &str) -> usize {
+    // Chinese, Japanese, and Korean have no case and often no spaces.
+    let cjk = |c: char| c >= '\u{2E80}';
+    let latin = |c: char| matches!(c, '\0'..='\u{24F}' | '\u{1E00}'..='\u{1EFF}');
+    let words = text.split(|c: char| c.is_whitespace() || cjk(c)).map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()));
+    let sound = words.filter(|word| {
+        let mut rest = word.chars();
+        let Some(first) = rest.next() else { return false };
+        word.chars().all(|c| c.is_alphabetic() && latin(c) == latin(first))
+            && (rest.clone().all(|c| !c.is_uppercase()) || word.chars().all(|c| !c.is_lowercase()))
+    });
+    sound.map(|word| word.chars().count()).sum::<usize>() + text.chars().filter(|&c| cjk(c) && c.is_alphabetic()).count()
 }
 
 /// Text for other apps. On Linux it goes through Kiri's own clipboard, which works without a
@@ -318,20 +322,47 @@ pub fn warm_up(cx: &gpui_kit::App) {
 mod best_tests {
     use super::best;
 
+    fn pick<'a>(first: &'a str, second: &'a str) -> &'a str {
+        [first, second][best(&[first.to_string(), second.to_string()])]
+    }
+
+    // The readings are what Windows' English and Russian recognizers made of the same images.
     #[test]
-    fn the_reading_in_the_text_s_own_script_wins() {
-        let pick = |readings: &[(bool, &str)]| best(&readings.iter().map(|(latin, text)| (*latin, text.to_string())).collect::<Vec<_>>());
-        let (en, ru) = (true, false);
-        // As Windows' English and Russian recognizers read them.
-        assert_eq!(pick(&[(en, "CbeUJb euaé 3TVlX MffKVIX +paHUY3CKl,1X 6YJ10K"), (ru, "Съешь ещё этих мягких французских булок")]), 1);
-        assert_eq!(pick(&[(en, "The quick brown fox jumps"), (ru, "The quick brown fох jumps")]), 0);
-        assert_eq!(pick(&[(ru, "The quick brown fох jumps"), (en, "The quick brown fox jumps")]), 1);
-        assert_eq!(pick(&[(en, "HOME"), (ru, "НОМЕ")]), 0);
-        assert_eq!(pick(&[(en, "The quick brown fox CbeUJb euaé 3TVlX"), (ru, "The quick brown fox Съешь ещё этих")]), 1);
-        assert_eq!(pick(&[(en, "Zwölf Boxkämpfer"), (ru, "Zwölf Вохkämpfer")]), 0);
-        assert_eq!(pick(&[(en, ""), (ru, "ж"), (false, "屏幕截图工具")]), 2);
-        assert_eq!(pick(&[(en, ""), (ru, "")]), 0);
-        assert_eq!(pick(&[(ru, "12345")]), 0);
+    fn text_in_another_script_takes_its_own_recognizer() {
+        for (en, ru) in [
+            ("CbeU.Jb eu.lé 3TVIX MffKVIX +paHUY3CKVlX 6YJ10K, Aa BblneVl qaK)", "Съешь ещё этих мягких французских булок, да выпей чаю"),
+            ("The quick brown fox jumps\nCbeUJb eu.lé 3TVIX MffKVIX", "The quick brown foxjumps\nСъешь ещё этих мягких"),
+            ("CoxpaHVITb KaK", "Сохранить как"),
+            ("OTMeHa", "Отмена"),
+            ("@aVtn", "файл"),
+            ("", "Нет"),
+            ("iR%lJ", "屏幕截图工具，支持文字识别"),
+        ] {
+            assert_eq!(pick(en, ru), ru);
+            assert_eq!(pick(ru, en), ru);
+        }
+    }
+
+    #[test]
+    fn the_first_language_keeps_what_reads_well_in_it() {
+        for (en, ru) in [
+            ("Open", "Ореп"),
+            ("Save as", "Баче as"),
+            ("BUY", "ВИУ"),
+            ("Home", "Ноте"),
+            ("Apply", "Арр\\у"),
+            ("HOME", "ноМЕ"),
+            ("12345", "12345"),
+            ("The quick brown fox jumps over the lazy dog 12345", "The quick brown foxjumps over the Iazy dog 12345"),
+            ("Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich", "Zw61f Boxkampfer јадеп Viktor quer uber den groBen Sylter Deich"),
+            ("", ""),
+        ] {
+            assert_eq!(pick(en, ru), en);
+        }
+        assert_eq!(pick("Все", "Bce"), "Все");
+        assert_eq!(pick("Имя", "VIMA"), "Имя");
+        assert_eq!(pick("Войти", "BOVITVI"), "Войти");
+        assert_eq!(pick("Окно", "OKHO"), "Окно");
     }
 }
 
