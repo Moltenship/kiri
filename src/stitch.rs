@@ -78,7 +78,9 @@ impl Stitcher {
         }
         let bottom = (top..h).rev().take_while(unchanged).count();
         let Some(shift) = self.find_shift(frame, top, bottom) else {
-            return Step::Failed;
+            // A link that lights up or an image that loads changes a page that stands still, too.
+            let still = penalty((0..h).map(|y| unchanged(&y))).is_some();
+            return if still { Step::NoMovement } else { Step::Failed };
         };
 
         // `out` ends with the previous frame's bottom rows; they give way to the new rows and this frame's bottom.
@@ -555,6 +557,20 @@ mod tests {
                     let mut stitcher = Stitcher::new(from, W as u32, h as u32, u32::MAX);
                     assert_eq!(stitcher.push(to), Step::Appended { rows: step as u32 }, "height {h}, seed {seed}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn hover_on_a_page_that_stands_still() {
+        for h in [500, 700, 1100] {
+            for seed in 1..20 {
+                let page = dense_page(W, 4000, seed);
+                let mut stitcher = Stitcher::new(&frame(&page, W, h, 90), W as u32, h as u32, u32::MAX);
+                let pill = lit(frame(&page, W, h, 90), W, h / 2 - 12..h / 2 + 12);
+                assert_eq!(stitcher.push(&pill), Step::NoMovement, "height {h}, seed {seed}");
+                assert_eq!(stitcher.push(&frame(&page, W, h, 90 + h / 3)), Step::Appended { rows: h as u32 / 3 });
+                assert_eq!(stitcher.push(&frame(&page, W, h, 90 + h * 2)), Step::Failed, "height {h}, seed {seed}");
             }
         }
     }
