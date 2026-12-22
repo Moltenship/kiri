@@ -367,6 +367,9 @@ pub fn decode(bytes: &[u8]) -> Option<(TiledImage, f32)> {
 
 /// Premultiplied BGRA, as the document keeps its pixels.
 pub fn decode_bgra(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>, f32)> {
+    if let Some(shot) = decode_tiff(bytes) {
+        return Some(shot);
+    }
     let (w, h, mut px, scale) = decode_rgba(bytes)?;
     for p in px.chunks_exact_mut(4) {
         p.swap(0, 2);
@@ -387,6 +390,28 @@ pub fn decode_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>, f32)> {
         let (w, h) = img.dimensions();
         Some((w, h, img.into_raw(), 1.))
     })
+}
+
+/// The TIFFs macOS writes for screenshots, as premultiplied BGRA. Other kinds are left to `image`.
+fn decode_tiff(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>, f32)> {
+    use tiff::decoder::{Decoder, DecodingResult, ifd::Value};
+    use tiff::tags::Tag;
+    const PREMULTIPLIED: u32 = 1;
+    let mut decoder = Decoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (w, h) = decoder.dimensions().ok()?;
+    let alpha = decoder.find_tag(Tag::ExtraSamples).ok()??.into_u32_vec().ok()?;
+    if decoder.colortype().ok()? != tiff::ColorType::RGBA(8) || alpha != [PREMULTIPLIED] {
+        return None;
+    }
+    let dpi = match decoder.find_tag(Tag::XResolution).ok()? {
+        Some(Value::Rational(n, d)) if d > 0 => n as f32 / d as f32,
+        _ => 72.,
+    };
+    let DecodingResult::U8(mut px) = decoder.read_image().ok()? else { return None };
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    Some((w, h, px, (dpi / 72.).round().max(1.)))
 }
 
 fn decode_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>, f32)> {
@@ -452,6 +477,19 @@ mod tests {
         let premultiplied = [50, 25, 10, 128];
         let png = encode_bgra(1, 1, premultiplied.to_vec(), 1.);
         assert_eq!(decode_bgra(&png).unwrap().2, premultiplied);
+    }
+
+    #[test]
+    fn screenshot_tiffs_keep_their_pixels_and_density() {
+        use tiff::encoder::{Rational, TiffEncoder, colortype::RGBA8};
+        use tiff::tags::{ResolutionUnit, Tag};
+        let mut file = std::io::Cursor::new(Vec::new());
+        let mut encoder = TiffEncoder::new(&mut file).unwrap();
+        let mut image = encoder.new_image::<RGBA8>(1, 1).unwrap();
+        image.resolution(ResolutionUnit::Inch, Rational { n: 144, d: 1 });
+        image.encoder().write_tag(Tag::ExtraSamples, &[1u16][..]).unwrap();
+        image.write_data(&[50, 25, 10, 128]).unwrap();
+        assert_eq!(decode_bgra(&file.into_inner()), Some((1, 1, vec![10, 25, 50, 128], 2.)));
     }
 
     #[test]

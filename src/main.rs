@@ -743,12 +743,13 @@ fn select_area(at: Instant, cx: &mut App) {
     if SELECTING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let path = std::env::temp_dir().join(format!("kiri-area-{}.png", std::process::id()));
+    // screencapture takes about 70 ms longer to write a PNG. BMP is as fast, but it comes converted to sRGB.
+    let path = std::env::temp_dir().join(format!("kiri-area-{}.tiff", std::process::id()));
     cx.spawn(async move |cx| {
         let shot = cx
             .background_executor()
             .spawn(async move {
-                let _ = std::process::Command::new("/usr/sbin/screencapture").arg("-xi").arg(&path).status();
+                let _ = std::process::Command::new("/usr/sbin/screencapture").args(["-xi", "-t", "tiff"]).arg(&path).status();
                 // No file means the selection was cancelled.
                 let bytes = std::fs::read(&path).ok();
                 let _ = std::fs::remove_file(&path);

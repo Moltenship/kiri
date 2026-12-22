@@ -408,6 +408,14 @@ fn remember_closed(editor: &Editor, cx: &mut App) {
     .detach();
 }
 
+/// Activating comes last: macOS leaves the menu bar to the previous app when one that is already active turns regular.
+fn become_regular_app(cx: &mut App) {
+    cx.set_activation_policy(ActivationPolicy::Regular);
+    cx.set_menus(app_menus());
+    mac::adopt_full_screen_item("Enter Full Screen");
+    cx.activate(true);
+}
+
 fn open_with(
     image: TiledImage,
     scale: f32,
@@ -435,7 +443,8 @@ fn open_with(
         window_min_size: Some(size(px(900. + CAPTION_W), px(380.))),
         display_id,
         focus: true,
-        show: true,
+        // On macOS it shows below, with AppKit's opening animation off.
+        show: !cfg!(target_os = "macos"),
         ..Default::default()
     };
     let opened = crate::open_window(options, cx, |window, cx| {
@@ -447,12 +456,20 @@ fn open_with(
         let focus = view.read(cx).focus.clone();
         window.focus(&focus, cx);
         mac::set_on_top(window, settings::get(cx).editor_on_top);
+        #[cfg(target_os = "macos")]
+        {
+            mac::disable_window_animation(window);
+            window.activate_window();
+            // Joining the Dock would hold up the first frame, by 200 ms the first time. The second one comes after it shows.
+            window.on_next_frame(|window, _| window.on_next_frame(|_, cx| become_regular_app(cx)));
+        }
         view
     });
     if let Err(err) = opened {
         eprintln!("kiri: editor window failed: {err:#}");
     }
-    cx.activate(true);
+    #[cfg(not(target_os = "macos"))]
+    become_regular_app(cx);
 }
 
 /// Settings shares the editors' level, or an editor on top would cover it.
@@ -650,11 +667,6 @@ fn label_runs(o: &Object, text: &str, r: R, range: std::ops::Range<usize>) -> Ve
 
 impl Editor {
     fn new(image: TiledImage, scale: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        if cx.default_global::<OpenEditors>().0 == 0 {
-            cx.set_activation_policy(ActivationPolicy::Regular);
-            cx.set_menus(app_menus());
-            mac::adopt_full_screen_item("Enter Full Screen");
-        }
         cx.default_global::<OpenEditors>().0 += 1;
         cx.on_release(|editor, cx| {
             remember_closed(editor, cx);
@@ -728,7 +740,11 @@ impl Editor {
             text_task: None,
             zoom: None,
             pan: Point::default(),
-            canvas_bounds: Rc::default(),
+            // The first frame's zoom is computed before the canvas is laid out.
+            canvas_bounds: Rc::new(Cell::new(Bounds::new(
+                point(px(0.), px(TOOLBAR_H)),
+                window.viewport_size() - size(px(0.), px(TOOLBAR_H)),
+            ))),
             cursor: None,
             last_move: None,
             modifiers: Modifiers::default(),

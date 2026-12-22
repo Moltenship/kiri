@@ -412,7 +412,8 @@ impl Overlay {
                 None => cx
                     .spawn(async move |cx| {
                         // Lets the window server drop the overlay before the frame is taken.
-                        cx.background_executor().timer(Duration::from_millis(120)).await;
+                        let settle = if cfg!(target_os = "macos") { 40 } else { 120 };
+                        cx.background_executor().timer(Duration::from_millis(settle)).await;
                         let Some(shot) = mac::capture_area(display, global).await else {
                             return cx.update(|cx| crate::toast::show("Couldn't capture the screen", cx));
                         };

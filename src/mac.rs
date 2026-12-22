@@ -12,7 +12,7 @@ use objc2::AnyThread;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSColor, NSCursor, NSEventModifierFlags, NSFloatingWindowLevel, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSImage, NSNormalWindowLevel, NSImageView, NSPaperOrientation, NSPasteboard, NSPasteboardItem, NSPasteboardTypeFileURL,
     NSPasteboardTypePNG, NSPrintOperation, NSPrintPanelOptions, NSPrintingPaginationMode, NSScreenSaverWindowLevel, NSStatusWindowLevel, NSStringDrawing, NSView,
-    NSWindowStyleMask,
+    NSWindowAnimationBehavior, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
     CFAttributedString, CFBoolean, CFDictionary, CFRetained, CFString, CFType, CGPoint, CGRect,
@@ -462,6 +462,13 @@ pub fn make_floating(window: &Window, level: Level, shadow: bool, ignores_mouse:
 pub fn set_on_top(window: &Window, on: bool) {
     if let Some(ns_window) = ns_view(window).and_then(|v| v.window()) {
         ns_window.setLevel(if on { NSFloatingWindowLevel } else { NSNormalWindowLevel });
+    }
+}
+
+/// AppKit otherwise takes about 200 ms to grow a new window to its size.
+pub fn disable_window_animation(window: &Window) {
+    if let Some(ns_window) = ns_view(window).and_then(|v| v.window()) {
+        ns_window.setAnimationBehavior(NSWindowAnimationBehavior::None);
     }
 }
 
