@@ -1,6 +1,7 @@
-//! Copying images. GPUI's Linux clipboard only writes text, so Kiri owns the X clipboard itself,
-//! from a hidden window whose thread hands the image to apps that paste it. In a Wayland session
-//! that is XWayland's clipboard, which the compositor passes on to Wayland apps.
+//! Copying images. GPUI's Linux clipboard only writes text, so Kiri owns the clipboard itself.
+//! In a Wayland session that has data-control it sets the Wayland clipboard (`data_control`).
+//! Elsewhere it owns the X clipboard from a hidden window whose thread hands the image to apps
+//! that paste it; under GNOME's and KDE's Wayland that is XWayland's, passed on to Wayland apps.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -17,14 +18,11 @@ x11rb::atom_manager! {
         CLIPBOARD,
         TARGETS,
         INCR,
-        PNG: b"image/png",
-        UTF8_STRING,
-        TEXT_UTF8: b"text/plain;charset=utf-8",
-        TEXT: b"text/plain",
-        URI_LIST: b"text/uri-list",
-        GNOME_FILES: b"x-special/gnome-copied-files",
     }
 }
+
+/// What to paste, by type: names that are both Wayland MIME types and X atoms.
+pub type Offer = Vec<(&'static str, Arc<Vec<u8>>)>;
 
 /// Larger answers go in pieces, as the ICCCM's INCR asks, so no single request is too big.
 const CHUNK: usize = 256 * 1024;
@@ -38,29 +36,34 @@ struct Owner {
 
 /// The PNG, and with `file` the file too, so pasting works in image editors and file managers alike.
 pub fn copy_png(png: &[u8], file: Option<&Path>) {
-    let Some(owner) = owner() else { return };
-    let a = &owner.atoms;
-    let mut offered = vec![(a.PNG, Arc::new(png.to_vec()))];
+    let mut offered = vec![("image/png", Arc::new(png.to_vec()))];
     if let Some(file) = file {
         let uri = file_uri(file);
-        offered.push((a.URI_LIST, Arc::new(format!("{uri}\r\n").into_bytes())));
-        offered.push((a.GNOME_FILES, Arc::new(format!("copy\n{uri}").into_bytes())));
+        offered.push(("text/uri-list", Arc::new(format!("{uri}\r\n").into_bytes())));
+        offered.push(("x-special/gnome-copied-files", Arc::new(format!("copy\n{uri}").into_bytes())));
     }
-    owner.offer(offered);
+    offer(offered);
 }
 
 /// Text copied while Kiri has no focused window, as after a capture: a Wayland client may set
 /// the clipboard only while it has one, which is all GPUI's clipboard can do there.
 pub fn copy_text(text: &str) {
-    let Some(owner) = owner() else { return };
-    let a = &owner.atoms;
     let text = Arc::new(text.as_bytes().to_vec());
-    owner.offer([a.UTF8_STRING, a.TEXT_UTF8, a.TEXT].into_iter().map(|kind| (kind, text.clone())).collect());
+    offer(["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"].into_iter().map(|kind| (kind, text.clone())).collect());
+}
+
+fn offer(offered: Offer) {
+    if !super::direct() && super::data_control::offer(offered.clone()) {
+        return;
+    }
+    if let Some(owner) = owner() {
+        owner.offer(offered);
+    }
 }
 
 /// Whether what Kiri copied is still on the clipboard.
 pub fn held() -> bool {
-    OWNER.get().copied().flatten().is_some_and(|owner| !owner.offered.lock().unwrap().is_empty())
+    super::data_control::held() || OWNER.get().copied().flatten().is_some_and(|owner| !owner.offered.lock().unwrap().is_empty())
 }
 
 static OWNER: OnceLock<Option<&'static Owner>> = OnceLock::new();
@@ -83,8 +86,9 @@ fn start() -> Result<Owner, Box<dyn std::error::Error>> {
 }
 
 impl Owner {
-    fn offer(&self, offered: Vec<(u32, Arc<Vec<u8>>)>) {
-        *self.offered.lock().unwrap() = offered;
+    fn offer(&self, offered: Offer) {
+        let atom = |kind: &str| Some(self.conn.intern_atom(false, kind.as_bytes()).ok()?.reply().ok()?.atom);
+        *self.offered.lock().unwrap() = offered.into_iter().filter_map(|(kind, data)| Some((atom(kind)?, data))).collect();
         let _ = self.conn.set_selection_owner(self.window, self.atoms.CLIPBOARD, x11rb::CURRENT_TIME);
         let _ = self.conn.flush();
     }

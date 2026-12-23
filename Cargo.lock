@@ -3698,6 +3698,8 @@ dependencies = [
  "tiff",
  "tiny-skia 0.12.0",
  "tray-icon",
+ "wayland-client",
+ "wayland-protocols-wlr",
  "webp",
  "windows 0.62.2",
  "x11rb",

@@ -12,6 +12,7 @@ use gpui_kit::{App, Window, WindowAppearance};
 use crate::i18n::tr;
 
 mod clipboard;
+mod data_control;
 pub mod portal;
 mod text;
 mod x11;
