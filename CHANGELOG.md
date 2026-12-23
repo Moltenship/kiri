@@ -2,6 +2,11 @@
 
 All notable changes to Kiri. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- Linux: copying works on Hyprland, Sway, and other wlroots desktops. What Kiri copied didn't reach Wayland apps there.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
