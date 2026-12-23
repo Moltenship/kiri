@@ -2,7 +2,10 @@
 
 All notable changes to Kiri. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.4.1] - 2026-12-23
+
+### Changed
+- Kiri is built on the official release of GPUI, its UI framework, instead of snapshots of it. Nothing should look or work differently.
 
 ### Fixed
 - Linux: copying works on Hyprland, Sway, and other wlroots desktops. What Kiri copied didn't reach Wayland apps there.
