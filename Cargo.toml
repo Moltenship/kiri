@@ -7,10 +7,9 @@ license = "MIT"
 [dependencies]
 futures = "0.3.34"
 global-hotkey = "0.9.0"
-gpui-kit = "0.9"
+gpui-kit = "1.1"
 # WebP is here to open such files, and gpui builds it anyway; AVIF adds the rav1e encoder.
 image = { version = "0.25", default-features = false, features = ["jpeg", "gif", "webp", "avif"] }
-lyon_tessellation = "1"
 png = "0.18"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }

@@ -84,6 +84,8 @@ fn magnify(bgra: &[u8], w: u32, k: u32) -> Vec<u8> {
 #[derive(Default)]
 struct Session {
     windows: Vec<AnyWindowHandle>,
+    /// Dropped with the session, so an overlay cancelled before it opened never does.
+    opening: Vec<Task<Option<AnyWindowHandle>>>,
     /// The display and global rect of the last area capture, for Repeat Area.
     last_area: Option<(u32, (f32, f32, f32, f32))>,
     /// The editor window that asked for this capture with Add Capture.
@@ -105,7 +107,7 @@ pub fn start(screens: Vec<(u32, Option<Shot>)>, mode: Mode, targets: Vec<WindowI
     }
     let first_paint = Rc::new(Cell::new(Some(hotkey_at)));
     let targets = Rc::new(targets);
-    let mut windows = Vec::new();
+    let mut opening = Vec::new();
     for (display, shot) in screens {
         let (w, h) = mac::display_points(display);
         let options = WindowOptions {
@@ -123,40 +125,32 @@ pub fn start(screens: Vec<(u32, Option<Shot>)>, mode: Mode, targets: Vec<WindowI
         };
         let first_paint = first_paint.clone();
         let targets = targets.clone();
-        let opened = crate::open_clear_window(options, cx, |window, cx| {
+        opening.push(crate::open_clear_window(options, cx, move |window, cx| {
+            cx.global_mut::<Session>().windows.push(window.window_handle());
+            // Once open, so GPUI's own show does not reorder the window again.
+            window.defer(cx, move |window, _| mac::make_overlay(window, display));
             let overlay = cx.new(|cx| Overlay::new(display, (w, h), shot, mode, targets, first_paint, cx.focus_handle()));
             window.focus(&overlay.read(cx).focus.clone(), cx);
             overlay
-        });
-        match opened {
-            Ok((handle, _)) => {
-                // After open, so GPUI's own show does not reorder the window again.
-                let _ = handle.update(cx, |_, window, _| {
-                    mac::make_overlay(window, display);
-                });
-                windows.push(handle);
-            }
-            Err(err) => eprintln!("kiri: overlay window failed: {err:#}"),
-        }
+        }));
     }
     // The overlay is a non-activating panel; activating Kiri would repaint the front app as inactive.
-    if !windows.is_empty() {
+    if !opening.is_empty() {
         crate::grab_escape(true, cx);
     }
     let last_area = last_area(cx);
-    cx.set_global(Session { windows, last_area, add_to });
+    cx.set_global(Session { windows: Vec::new(), opening, last_area, add_to });
 }
 
 pub fn close_all(cx: &mut App) {
-    let windows = cx.try_global::<Session>().map(|s| s.windows.clone()).unwrap_or_default();
+    let Session { windows, opening, last_area, .. } = std::mem::take(cx.default_global::<Session>());
     for handle in &windows {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
     }
-    if !windows.is_empty() {
+    if !opening.is_empty() {
         crate::grab_escape(false, cx);
     }
-    let last_area = last_area(cx);
-    cx.set_global(Session { windows: Vec::new(), last_area, add_to: None });
+    cx.set_global(Session { last_area, ..Default::default() });
 }
 
 pub struct Overlay {

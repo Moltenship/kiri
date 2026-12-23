@@ -931,12 +931,13 @@ fn fullscreen(cx: &mut App) {
 }
 
 /// `gpui_kit::open_window`, with the theme following the window, which follows the system
-/// unless Settings picks a side.
+/// unless Settings picks a side. GPUI opens the window on its next turn, and dropping the task
+/// before that keeps it from opening. What needs the open window goes in `build`, in `window.defer`.
 pub fn open_window<V: Render>(
     options: WindowOptions,
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> gpui_kit::Result<(AnyWindowHandle, Entity<V>)> {
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<Option<AnyWindowHandle>> {
     open_root(options, false, cx, build)
 }
 
@@ -945,8 +946,8 @@ pub fn open_window<V: Render>(
 pub fn open_clear_window<V: Render>(
     options: WindowOptions,
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> gpui_kit::Result<(AnyWindowHandle, Entity<V>)> {
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<Option<AnyWindowHandle>> {
     open_root(options, true, cx, build)
 }
 
@@ -955,8 +956,8 @@ fn open_root<V: Render>(
     #[cfg_attr(not(target_os = "linux"), allow(unused_mut))] mut options: WindowOptions,
     clear: bool,
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> gpui_kit::Result<(AnyWindowHandle, Entity<V>)> {
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<Option<AnyWindowHandle>> {
     // Kiri draws its own title bars, and the desktop finds the app's name and icon by the id.
     #[cfg(target_os = "linux")]
     {
@@ -967,8 +968,8 @@ fn open_root<V: Render>(
     }
     // The system may have switched while no window was open to notice.
     sync_theme(cx.window_appearance(), cx);
-    let mut built = None;
-    let handle = cx.open_window(options, |window, cx| {
+    let working = Working::new();
+    let opening = cx.open_window(options, move |window, cx| {
         window
             .observe_window_appearance(|window, cx| {
                 sync_theme(window.appearance(), cx);
@@ -980,7 +981,6 @@ fn open_root<V: Render>(
         #[cfg(windows)]
         mac::theme_window(window);
         let view = build(window, cx);
-        built = Some(view.clone());
         cx.new(|cx| {
             let mut root = gpui_kit::base::Root::new(view, window, cx);
             if clear {
@@ -988,8 +988,11 @@ fn open_root<V: Render>(
             }
             root
         })
-    })?;
-    Ok((handle.into(), built.expect("open_window ran its build closure")))
+    });
+    cx.spawn(async move |_| {
+        let _working = working;
+        opening.await.inspect_err(|err| eprintln!("kiri: couldn't open a window: {err:#}")).ok().map(Into::into)
+    })
 }
 
 fn sync_theme(appearance: WindowAppearance, cx: &mut App) {

@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  RUSTUP_TOOLCHAIN: 1.99.0
+  RUSTUP_TOOLCHAIN: 1.100.1
 
 jobs:
   linux:

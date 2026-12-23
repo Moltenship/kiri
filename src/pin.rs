@@ -62,7 +62,7 @@ pub fn open(image: TiledImage, scale: f32, origin: Point<Pixels>, doc: Option<cr
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
-    let opened = crate::open_clear_window(options, cx, |window, cx| {
+    crate::open_clear_window(options, cx, move |window, cx| {
         let pin = cx.new(|cx| Pin {
             id,
             image,
@@ -74,11 +74,11 @@ pub fn open(image: TiledImage, scale: f32, origin: Point<Pixels>, doc: Option<cr
             focus: cx.focus_handle(),
         });
         window.focus(&pin.read(cx).focus.clone(), cx);
+        window.defer(cx, |window, _| mac::make_floating(window, mac::Level::Floating, true, false));
+        cx.default_global::<Pins>().open.insert(id, (window.window_handle(), pin.clone()));
         pin
-    });
-    let Ok((handle, pin)) = opened else { return };
-    let _ = handle.update(cx, |_, window, _| mac::make_floating(window, mac::Level::Floating, true, false));
-    cx.default_global::<Pins>().open.insert(id, (handle, pin));
+    })
+    .detach();
 }
 
 /// Click-through pins can only be reached with ⌥ held, so the tray offers this way back too.

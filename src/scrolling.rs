@@ -47,7 +47,12 @@ pub fn start(rect: (f32, f32, f32, f32), display: u32, up: bool, cx: &mut App) {
     crate::grab_escape(true, cx);
     let hud = open_hud(rect, display, manual, cx);
     crate::work(cx, async move |cx| {
-        let result = run(rect, display, up, reverse, manual, max_height, stride, hud.as_ref().map(|h| &h.1), cx).await;
+        let (hud_window, hud) = hud.unzip();
+        let hud_window = match hud_window {
+            Some(opening) => opening.await,
+            None => None,
+        };
+        let result = run(rect, display, up, reverse, manual, max_height, stride, hud.as_ref(), cx).await;
         let (result, note) = result.unzip();
         let image = match result {
             Some((w, h, bgra, scale)) => {
@@ -60,7 +65,7 @@ pub fn start(rect: (f32, f32, f32, f32), display: u32, up: bool, cx: &mut App) {
             None => None,
         };
         cx.update(|cx| {
-            if let Some((handle, _)) = hud {
+            if let Some(handle) = hud_window {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             }
             crate::grab_escape(false, cx);
@@ -252,7 +257,7 @@ fn open_hud(
     display: u32,
     manual: bool,
     cx: &mut App,
-) -> Option<(AnyWindowHandle, Entity<Hud>)> {
+) -> Option<(Task<Option<AnyWindowHandle>>, Entity<Hud>)> {
     let target = cx.displays().into_iter().find(|d| u64::from(d.id()) as u32 == display)?;
     let (ox, oy) = mac::display_origin(display);
     let (dw, dh) = mac::display_points(display);
@@ -281,11 +286,13 @@ fn open_hud(
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
-    let (handle, hud) = crate::open_clear_window(options, cx, |_, cx| cx.new(|_| Hud { height: 0, manual, lost: false })).ok()?;
-    let _ = handle.update(cx, |_, window, _| {
-        mac::make_floating(window, mac::Level::Status, false, false)
+    let hud = cx.new(|_| Hud { height: 0, manual, lost: false });
+    let view = hud.clone();
+    let opening = crate::open_clear_window(options, cx, move |window, cx| {
+        window.defer(cx, |window, _| mac::make_floating(window, mac::Level::Status, false, false));
+        view
     });
-    Some((handle, hud))
+    Some((opening, hud))
 }
 
 #[cfg(target_os = "macos")]

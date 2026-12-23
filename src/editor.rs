@@ -464,7 +464,7 @@ fn open_with(
         show: !cfg!(target_os = "macos"),
         ..Default::default()
     };
-    let opened = crate::open_window(options, cx, |window, cx| {
+    crate::open_window(options, cx, move |window, cx| {
         let view = cx.new(|cx| {
             let mut editor = Editor::new(image, scale, window, cx);
             setup(&mut editor, window, cx);
@@ -480,13 +480,11 @@ fn open_with(
             // Joining the Dock would hold up the first frame, by 200 ms the first time. The second one comes after it shows.
             window.on_next_frame(|window, _| window.on_next_frame(|_, cx| become_regular_app(cx)));
         }
+        #[cfg(not(target_os = "macos"))]
+        window.defer(cx, |_, cx| become_regular_app(cx));
         view
-    });
-    if let Err(err) = opened {
-        eprintln!("kiri: editor window failed: {err:#}");
-    }
-    #[cfg(not(target_os = "macos"))]
-    become_regular_app(cx);
+    })
+    .detach();
 }
 
 /// Settings shares the editors' level, or an editor on top would cover it.
