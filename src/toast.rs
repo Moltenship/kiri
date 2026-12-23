@@ -12,9 +12,17 @@ use gpui_kit::*;
 use crate::i18n::tr;
 use crate::mac;
 
-struct Current(Option<(AnyWindowHandle, Entity<Toast>)>);
+#[derive(Default)]
+struct Current(Option<Shown>);
 
 impl Global for Current {}
+
+struct Shown {
+    toast: Entity<Toast>,
+    window: Option<AnyWindowHandle>,
+    /// Dropped with the rest, so a toast hidden before it opened never does.
+    _opening: Task<Option<AnyWindowHandle>>,
+}
 
 pub fn show(text: impl Into<SharedString>, cx: &mut App) {
     open(text.into(), None, Style::Note, cx);
@@ -57,7 +65,7 @@ enum Style {
 /// Stays up until another toast or `hide`, and updates in place; `fraction` (0 to 1) adds a bar.
 pub fn progress(text: impl Into<SharedString>, fraction: Option<f32>, cx: &mut App) {
     let text = text.into();
-    let shown = cx.try_global::<Current>().and_then(|c| c.0.clone()).map(|(_, toast)| toast);
+    let shown = cx.try_global::<Current>().and_then(|c| Some(c.0.as_ref()?.toast.clone()));
     let shown = shown.filter(|toast| toast.read(cx).style == Style::Progress);
     let Some(toast) = shown.or_else(|| open(text.clone(), None, Style::Progress, cx)) else { return };
     toast.update(cx, |toast, cx| {
@@ -73,10 +81,9 @@ pub fn countdown(seconds: u32, cx: &mut App) {
 }
 
 pub fn hide(cx: &mut App) {
-    if let Some((old, _)) = cx.try_global::<Current>().and_then(|c| c.0.clone()) {
-        let _ = old.update(cx, |_, window, _| window.remove_window());
+    if let Some(window) = cx.default_global::<Current>().0.take().and_then(|shown| shown.window) {
+        let _ = window.update(cx, |_, window, _| window.remove_window());
     }
-    cx.set_global(Current(None));
 }
 
 fn open(text: SharedString, action: Option<Action>, style: Style, cx: &mut App) -> Option<Entity<Toast>> {
@@ -116,24 +123,26 @@ fn open(text: SharedString, action: Option<Action>, style: Style, cx: &mut App) 
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
-    let opened = crate::open_clear_window(options, cx, |_, cx| {
-        cx.new(|_| Toast { text, action, style, fraction: None })
+    let toast = cx.new(|_| Toast { text, action, style, fraction: None });
+    let view = toast.clone();
+    let _opening = crate::open_clear_window(options, cx, move |window, cx| {
+        if let Some(shown) = &mut cx.default_global::<Current>().0 {
+            shown.window = Some(window.window_handle());
+        }
+        window.defer(cx, move |window, _| mac::make_floating(window, mac::Level::Status, false, !clickable));
+        view
     });
-    let Ok((handle, toast)) = opened else { return None };
-    let _ = handle.update(cx, |_, window, _| {
-        mac::make_floating(window, mac::Level::Status, false, !clickable)
-    });
-    cx.set_global(Current(Some((handle, toast.clone()))));
+    cx.set_global(Current(Some(Shown { toast: toast.clone(), window: None, _opening })));
     if style == Style::Progress {
         return Some(toast);
     }
+    let this = toast.clone();
     cx.spawn(async move |cx| {
         let ms = if clickable { 4000 } else { 1800 };
         cx.background_executor().timer(Duration::from_millis(ms)).await;
         cx.update(|cx| {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-            if cx.try_global::<Current>().and_then(|c| c.0.as_ref().map(|c| c.0)) == Some(handle) {
-                cx.set_global(Current(None));
+            if cx.try_global::<Current>().is_some_and(|c| c.0.as_ref().is_some_and(|shown| shown.toast == this)) {
+                hide(cx);
             }
         });
     })

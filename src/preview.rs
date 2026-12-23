@@ -82,7 +82,7 @@ pub fn open(image: TiledImage, scale: f32, display: Option<u32>, saved: Option<P
     } else {
         image.tiles().next().map(|(_, t)| t.clone()).expect("an image has a tile")
     };
-    let opened = crate::open_clear_window(options, cx, |window, cx| {
+    crate::open_clear_window(options, cx, move |window, cx| {
         let view = cx.new(|cx| Preview {
             thumb,
             image,
@@ -92,22 +92,26 @@ pub fn open(image: TiledImage, scale: f32, display: Option<u32>, saved: Option<P
             focus: cx.focus_handle(),
         });
         window.focus(&view.read(cx).focus.clone(), cx);
+        let handle = window.window_handle();
+        cx.default_global::<Stack>().0.push(handle);
+        window.defer(cx, |window, cx| {
+            mac::make_floating(window, mac::Level::Floating, true, false);
+            cx.activate(true);
+        });
+        let seconds = settings::get(cx).thumbnail_seconds;
+        if seconds > 0 {
+            let preview = view.clone();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(Duration::from_secs(seconds as u64)).await;
+                cx.update(|cx| {
+                    let _ = handle.update(cx, |_, window, cx| preview.update(cx, |this, cx| this.close(window, cx)));
+                });
+            })
+            .detach();
+        }
         view
-    });
-    let Ok((handle, preview)) = opened else { return };
-    let _ = handle.update(cx, |_, window, _| mac::make_floating(window, mac::Level::Floating, true, false));
-    cx.default_global::<Stack>().0.push(handle);
-    cx.activate(true);
-    let seconds = settings::get(cx).thumbnail_seconds;
-    if seconds > 0 {
-        cx.spawn(async move |cx| {
-            cx.background_executor().timer(Duration::from_secs(seconds as u64)).await;
-            cx.update(|cx| {
-                let _ = handle.update(cx, |_, window, cx| preview.update(cx, |this, cx| this.close(window, cx)));
-            });
-        })
-        .detach();
-    }
+    })
+    .detach();
 }
 
 pub struct Preview {

@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use gpui_kit::*;
-use lyon_tessellation::LineCap;
 
 use crate::doc::{LINE_HEIGHT, P, Prim, R, Seg};
 
@@ -46,7 +45,7 @@ pub fn color(rgb_value: u32, alpha: f32) -> Hsla {
 
 pub const FONT: &str = ".SystemUIFont";
 
-fn build(segs: &[Seg], view: View, mut pb: PathBuilder) -> Option<Path<Pixels>> {
+fn build(segs: &[Seg], view: View, mut pb: PathBuilder) -> Option<Path> {
     for s in segs {
         match *s {
             Seg::M(p) => pb.move_to(view.to_screen(p)),
@@ -72,7 +71,7 @@ pub fn prim(
     match p {
         Prim::Fill { path, color: c, alpha } => {
             let pb = PathBuilder::fill().with_style(PathStyle::Fill(
-                FillOptions::default().with_fill_rule(FillRule::EvenOdd),
+                FillOptions { fill_rule: FillRule::EvenOdd },
             ));
             if let Some(path) = build(path, view, pb) {
                 window.paint_path(path, color(*c, *alpha));
@@ -91,10 +90,7 @@ pub fn prim(
                 LineCap::Round
             };
             let mut pb = PathBuilder::stroke(px(w)).with_style(PathStyle::Stroke(
-                StrokeOptions::default()
-                    .with_line_width(w)
-                    .with_line_cap(cap)
-                    .with_line_join(lyon_tessellation::LineJoin::Round),
+                StrokeOptions { line_width: w, line_cap: cap, line_join: LineJoin::Round, ..Default::default() },
             ));
             if let Some(d) = dash {
                 pb = pb.dash_array(&[px(d * view.k), px(d * 0.75 * view.k)]);

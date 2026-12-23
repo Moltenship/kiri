@@ -118,16 +118,15 @@ pub fn open(cx: &mut App) {
         show: true,
         ..Default::default()
     };
-    let opened = crate::open_window(options, cx, |window, cx| {
+    crate::open_window(options, cx, |window, cx| {
+        cx.set_global(Open(window.window_handle()));
+        window.defer(cx, |_, cx| cx.activate(true));
         let view = cx.new(|cx| SettingsWindow::new(window, cx));
         window.focus(&view.read(cx).focus.clone(), cx);
         crate::mac::set_on_top(window, settings::get(cx).editor_on_top);
         view
-    });
-    if let Ok((handle, _)) = opened {
-        cx.set_global(Open(handle));
-    }
-    cx.activate(true);
+    })
+    .detach();
 }
 
 pub struct SettingsWindow {

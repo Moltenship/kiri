@@ -11,7 +11,7 @@ concurrency:
   group: release
 
 env:
-  RUSTUP_TOOLCHAIN: 1.99.0
+  RUSTUP_TOOLCHAIN: 1.100.1
 
 jobs:
   version:

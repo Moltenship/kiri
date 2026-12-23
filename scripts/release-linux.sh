@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 TAR=dist/Kiri-linux-x64.tar.gz
 # release.yml's RUSTUP_TOOLCHAIN.
-TOOLCHAIN=${RUSTUP_TOOLCHAIN:-1.99.0}
+TOOLCHAIN=${RUSTUP_TOOLCHAIN:-1.100.1}
 PACKAGES="build-essential pkg-config curl ca-certificates libfontconfig1-dev libfreetype-dev libxcb1-dev libxkbcommon-x11-dev"
 CARGO_BIN=${CARGO_HOME:-$HOME/.cargo}/bin
 

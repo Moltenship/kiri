@@ -30,8 +30,11 @@ pub fn open(cx: &mut App) {
         show: true,
         ..Default::default()
     };
-    let _ = crate::open_window(options, cx, |window, cx| cx.new(|cx| Onboarding::new(window, cx)));
-    cx.activate(true);
+    crate::open_window(options, cx, |window, cx| {
+        window.defer(cx, |_, cx| cx.activate(true));
+        cx.new(|cx| Onboarding::new(window, cx))
+    })
+    .detach();
 }
 
 struct Onboarding {
