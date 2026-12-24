@@ -44,8 +44,7 @@ The rest of this document is meant to help you navigate the codebase and make ch
 
 ## UI checks on Windows
 
-- Hand UI checks to a Codex `gpt-6-luna` child at low reasoning effort as the operator, with exact steps: what to launch, press, click, and screenshot, and what to report. Review its screenshots yourself.
-- Without one, drive Kiri with [agent-desktop](https://github.com/vercel-labs/agent-desktop), for example `agent-desktop --headed drag --from-xy 230,250 --to-xy 760,380`, then `agent-desktop screenshot shot.png --window-id <id>`. It doesn't list tool windows, which Kiri's overlay and toasts are.
+- Drive Kiri with your built-in computer use tool. If it does not work, use [agent-desktop](https://github.com/vercel-labs/agent-desktop), for example `agent-desktop --headed drag --from-xy 230,250 --to-xy 760,380`, then `agent-desktop screenshot shot.png --window-id <id>`. It doesn't list tool windows, which Kiri's overlay and toasts are.
 - Touch only Kiri's windows and a test window with synthetic text. Windows 11 Notepad opens into the user's existing window and files, so make your own test window. No full-screen screenshots, and never answer system prompts.
 
 ## Taste
