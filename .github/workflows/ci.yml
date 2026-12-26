@@ -3,6 +3,17 @@ name: CI
 
 on:
   pull_request:
+    paths-ignore:
+      - docs/**
+      - site/**
+      - AGENTS.md
+      - CLAUDE.md
+      - README.md
+      - CHANGELOG.md
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   RUSTUP_TOOLCHAIN: 1.100.1

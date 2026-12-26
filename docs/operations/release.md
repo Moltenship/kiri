@@ -1,6 +1,6 @@
 # Releasing Kiri
 
-A push to `main` whose `Cargo.toml` version has no GitHub release yet releases it: [`.github/workflows/release.yml`](../../.github/workflows/release.yml) builds the macOS, Windows, and Linux assets, then creates release `v<version>` at that commit with all of them, and that version's CHANGELOG section as the notes. Nothing is published unless every build passes, so Windows and Linux Kiris never see a release without their archive. A push that keeps the version does nothing. To retry a failed release, fix it and push, or run the workflow from the Actions tab.
+A push to `main` whose `Cargo.toml` version has no GitHub release yet releases it: [`.github/workflows/release.yml`](../../.github/workflows/release.yml) builds the macOS, Windows, and Linux assets, then creates release `v<version>` at that commit with all of them, and that version's CHANGELOG section as the notes. Nothing is published unless every build passes, so Windows and Linux Kiris never see a release without their archive. A push that keeps the version does nothing, and one that touches only docs or the site doesn't start the workflow. To retry a failed release, fix it and push, or run the workflow from the Actions tab.
 
 Versions are stable, with no `-beta` suffix, and each release is published as Latest: the updater and the site's Download button both read GitHub's latest release, which skips pre-releases.
 

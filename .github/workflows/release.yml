@@ -5,6 +5,12 @@ name: Release
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - docs/**
+      - site/**
+      - AGENTS.md
+      - CLAUDE.md
+      - README.md
   workflow_dispatch:
 
 concurrency:
